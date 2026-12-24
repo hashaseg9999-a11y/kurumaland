@@ -1,0 +1,10 @@
+{
+  "noClosingKeywords": false,
+  "maxRootBytes": 2000,
+  "forbidden": [
+    "\\.(csv|tsv|xls[xmb]?|db|sqlite3?|zip|pem|key|pfx|p12)$",
+    "(^|/)\\.env(\\.|$)",
+    "^(\\.claude/)?CLAUDE(\\.local)?\\.md$"
+  ],
+  "allowed": []
+}
