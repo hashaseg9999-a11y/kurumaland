@@ -1,3 +1,4 @@
+import { installParking } from '../core/parking';
 import bgGarage from '../assets/bg_garage.webp';
 import carBlue from '../assets/car_blue.svg';
 import carGreen from '../assets/car_green.svg';
@@ -9,9 +10,9 @@ import garageRed from '../assets/garage_red.svg';
 import garageYellow from '../assets/garage_yellow.svg';
 import menuIcon from '../assets/menu_color-garage.svg';
 import type { Activity, ActivityContext } from '../core/activity';
-import { getI18nText } from '../core/i18n';
+import { setPrompt, bindLanguage } from '../core/i18n';
 import { ParticleSystem } from '../core/particles';
-import type { VocabKey } from '../core/vocab';
+import { VOCAB, type VocabKey } from '../core/vocab';
 
 type ColorName = 'red' | 'blue' | 'yellow' | 'green';
 
@@ -23,17 +24,6 @@ interface ColorItem {
   carVocab: VocabKey;
   garageVocab: VocabKey;
   themeColor: string;
-}
-
-interface DragState {
-  pointerId: number;
-  button: HTMLButtonElement;
-  color: ColorName;
-  startX: number;
-  startY: number;
-  deltaX: number;
-  deltaY: number;
-  moved: boolean;
 }
 
 const COLOR_ITEMS: readonly ColorItem[] = [
@@ -90,14 +80,28 @@ const STYLES = `
     min-height: 0;
   }
 
+  .color-garage-activity__row:last-child {
+    background: #5c7482;
+    border-block: 6px solid #fffcde;
+    box-shadow: inset 0 4px #415969;
+    border-radius: 50px;
+    position: relative;
+    height: min(100%, 30vh);
+    align-self: center;
+  }
+  .color-garage-activity__row:last-child::before {
+    content: "";
+    position: absolute;
+    width: 100%;
+    border-top: 7px dashed #fff3c4;
+  }
   /* Garage Container & Animated Shutter */
   .color-garage-activity__garage {
     display: grid;
     position: relative;
-    width: min(21vw, 240px);
-    min-width: 112px;
-    height: min(29vh, 225px);
-    min-height: 112px;
+    width: min(100%, 36vh, 310px);
+    min-width: 90px;
+    aspect-ratio: 10/9;
     place-items: center;
     transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1), filter 220ms ease;
   }
@@ -117,10 +121,10 @@ const STYLES = `
   /* Shutter visual overlay on the garage */
   .garage-shutter {
     position: absolute;
-    bottom: 12%;
-    left: 20%;
-    width: 60%;
-    height: 52%;
+    bottom: 11%;
+    left: 16%;
+    width: 68%;
+    height: 54%;
     border-radius: 8px 8px 0 0;
     background: repeating-linear-gradient(180deg, #b0bec5 0 8px, #78909c 8px 16px);
     border: 2px solid #546e7a;
@@ -131,24 +135,24 @@ const STYLES = `
     z-index: 1;
   }
 
-  .color-garage-activity__garage.is-open .garage-shutter {
+  .color-garage-activity__garage:is(.is-target,.is-open) .garage-shutter {
     transform: scaleY(0.08);
     opacity: 0.7;
   }
 
   .color-garage-activity__garage.is-parked .garage-shutter {
-    transform: scaleY(1);
-    opacity: 0.9;
+    transform: scaleY(.14);
+    opacity: 1;
     border-color: #37474f;
   }
 
   /* Garage Roof Glow Light */
   .garage-light {
     position: absolute;
-    top: 6%;
+    top: 17.5%;
     left: 50%;
-    width: 20px;
-    height: 20px;
+    width: 11%;
+    aspect-ratio: 1;
     border-radius: 50%;
     background: #ffffff;
     opacity: 0.3;
@@ -166,10 +170,10 @@ const STYLES = `
   /* Car Button */
   .color-garage-activity__car {
     z-index: 2;
-    width: min(20vw, 230px);
+    width: min(95%, 34vh, 260px);
     min-width: 104px;
     height: min(22vh, 165px);
-    min-height: 104px;
+    min-height: 80px;
     padding: 0;
     border: 0;
     background: transparent;
@@ -177,7 +181,7 @@ const STYLES = `
     touch-action: none;
     transform-origin: center;
     will-change: transform;
-    transition: transform 180ms ease, filter 180ms ease;
+    transition: filter 180ms ease;
   }
 
   .color-garage-activity__car img {
@@ -194,8 +198,13 @@ const STYLES = `
     transform: scale(1.15);
   }
 
-  .color-garage-activity__car.is-parked {
-    pointer-events: none;
+  .color-garage-activity__garage img.parked-toy {
+    position: absolute;
+    width: 68%;
+    height: 52%;
+    bottom: 9%;
+    left: 16%;
+    z-index: 2;
   }
 `;
 
@@ -221,137 +230,11 @@ class ColorGarageActivity implements Activity {
   private board: HTMLElement | null = null;
   private banner: HTMLDivElement | null = null;
   private listeners: AbortController | null = null;
-  private dragState: DragState | null = null;
   private readonly garages = new Map<ColorName, HTMLElement>();
   private readonly cars = new Map<ColorName, HTMLButtonElement>();
   private particles: ParticleSystem | null = null;
   private colorCount = 2;
-  private parkedCount = 0;
   private roundFinishing = false;
-
-  private readonly handlePointerDown = (event: PointerEvent): void => {
-    if (!this.context || this.dragState || this.roundFinishing) return;
-    const target = event.target;
-    if (!(target instanceof Element)) return;
-
-    const button = target.closest<HTMLButtonElement>('.color-garage-activity__car');
-    if (!button || button.dataset.parked === 'true') return;
-
-    const color = button.dataset.color as ColorName | undefined;
-    if (!color) return;
-
-    event.preventDefault();
-    button.setPointerCapture(event.pointerId);
-    button.classList.add('is-dragging');
-
-    const item = COLOR_ITEMS.find((c) => c.color === color);
-    if (item) {
-      this.context.speech.speak(item.carVocab);
-      if (this.banner) {
-        const currentLang = this.context.speech.getLanguage();
-        this.banner.textContent = `🚗 ${getI18nText('garageHint', currentLang)}`;
-      }
-    }
-    this.context.sfx.play('pop');
-
-    // 正しい車庫を開く
-    const correctGarage = this.garages.get(color);
-    if (correctGarage) {
-      correctGarage.classList.add('is-open');
-    }
-
-    this.dragState = {
-      pointerId: event.pointerId,
-      button,
-      color,
-      startX: event.clientX,
-      startY: event.clientY,
-      deltaX: 0,
-      deltaY: 0,
-      moved: false,
-    };
-  };
-
-  private readonly handlePointerMove = (event: PointerEvent): void => {
-    const drag = this.dragState;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-
-    event.preventDefault();
-    drag.deltaX = event.clientX - drag.startX;
-    drag.deltaY = event.clientY - drag.startY;
-    drag.moved ||= Math.hypot(drag.deltaX, drag.deltaY) > 12;
-    drag.button.style.transform = `translate3d(${drag.deltaX}px, ${drag.deltaY}px, 0) scale(1.15)`;
-
-    // 車庫のハイライト＆オープン判定
-    const carRect = drag.button.getBoundingClientRect();
-    const cX = carRect.left + carRect.width / 2;
-    const cY = carRect.top + carRect.height / 2;
-
-    this.garages.forEach((garageEl, gColor) => {
-      const gRect = garageEl.getBoundingClientRect();
-      const isInside =
-        cX >= gRect.left - 30 &&
-        cX <= gRect.right + 30 &&
-        cY >= gRect.top - 30 &&
-        cY <= gRect.bottom + 30;
-
-      if (isInside && gColor === drag.color) {
-        garageEl.classList.add('is-target', 'is-open');
-      } else {
-        garageEl.classList.remove('is-target');
-        if (gColor !== drag.color && garageEl.dataset.parked !== 'true') {
-          garageEl.classList.remove('is-open');
-        }
-      }
-    });
-  };
-
-  private readonly handlePointerUp = (event: PointerEvent): void => {
-    const drag = this.dragState;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-
-    event.preventDefault();
-    try {
-      drag.button.releasePointerCapture(drag.pointerId);
-    } catch {}
-    drag.button.classList.remove('is-dragging');
-    this.dragState = null;
-
-    // ハイライトクリア
-    this.garages.forEach((g) => {
-      g.classList.remove('is-target');
-      if (g.dataset.parked !== 'true') {
-        g.classList.remove('is-open');
-      }
-    });
-
-    if (!drag.moved) {
-      drag.button.style.transform = '';
-      return;
-    }
-
-    const carRect = drag.button.getBoundingClientRect();
-    const cX = carRect.left + carRect.width / 2;
-    const cY = carRect.top + carRect.height / 2;
-    const correctGarage = this.garages.get(drag.color);
-
-    if (correctGarage) {
-      const gRect = correctGarage.getBoundingClientRect();
-      const isInsideCorrect =
-        cX >= gRect.left - 40 &&
-        cX <= gRect.right + 40 &&
-        cY >= gRect.top - 40 &&
-        cY <= gRect.bottom + 40;
-
-      if (isInsideCorrect) {
-        this.parkCar(drag, correctGarage);
-        return;
-      }
-    }
-
-    // 不正解または枠外：ぷるぷる戻る
-    this.returnCar(drag);
-  };
 
   mount(context: ActivityContext): void {
     this.unmount();
@@ -360,7 +243,6 @@ class ColorGarageActivity implements Activity {
     this.listeners = new AbortController();
     this.colorCount = 2;
     this.roundFinishing = false;
-    this.parkedCount = 0;
 
     const style = document.createElement('style');
     style.textContent = STYLES;
@@ -371,19 +253,28 @@ class ColorGarageActivity implements Activity {
     const currentLang = context.speech.getLanguage();
     const banner = document.createElement('div');
     banner.className = 'color-garage-activity__banner';
-    banner.textContent = `🎨 ${getI18nText('garageHint', currentLang)}`;
+    setPrompt(banner, 'garageHint', currentLang);
     this.banner = banner;
 
     board.append(banner);
     context.root.replaceChildren(style, board);
 
     this.board = board;
-    this.particles = new ParticleSystem(board);
+    this.particles = new ParticleSystem(context.root);
 
-    board.addEventListener('pointerdown', this.handlePointerDown, { signal: this.listeners.signal });
-    board.addEventListener('pointermove', this.handlePointerMove, { signal: this.listeners.signal });
-    board.addEventListener('pointerup', this.handlePointerUp, { signal: this.listeners.signal });
-    board.addEventListener('pointercancel', this.handlePointerUp, { signal: this.listeners.signal });
+    installParking(board, this.listeners.signal, this.cars, this.garages, color => {
+      const item = COLOR_ITEMS.find(c => c.color === color)!;
+      context.sfx.play('pop');
+      context.speech.speak(item.carVocab);
+      setPrompt(banner, 'garageHint', context.speech.getLanguage());
+    }, (color, garage) => {
+      const item = COLOR_ITEMS.find(c => c.color === color)!;
+      context.sfx.play('chime');
+      context.speech.speak(item.garageVocab);
+      setPrompt(banner, 'garageMatch', context.speech.getLanguage());
+      const rect = garage.getBoundingClientRect();
+      this.particles?.emitStars(rect.left + rect.width / 2, rect.top + rect.height * .3, 5, [item.themeColor, '#fff']);
+    }, () => this.finishRound());
 
     this.startRound();
   }
@@ -402,7 +293,6 @@ class ColorGarageActivity implements Activity {
     this.board = null;
     this.root = null;
     this.context = null;
-    this.dragState = null;
     this.roundFinishing = false;
   }
 
@@ -410,21 +300,21 @@ class ColorGarageActivity implements Activity {
     if (!this.board || !this.context) return;
     this.garages.clear();
     this.cars.clear();
-    this.parkedCount = 0;
     this.roundFinishing = false;
 
     // バナーを残して子要素をリセット
     const existingBanner = this.banner;
     this.board.replaceChildren();
+    const currentLang = this.context.speech.getLanguage();
     if (existingBanner) {
-      const currentLang = this.context.speech.getLanguage();
-      existingBanner.textContent = `🎨 ${getI18nText('garageHint', currentLang)}`;
+      setPrompt(existingBanner, 'garageHint', currentLang);
       this.board.append(existingBanner);
     }
 
-    const selectedItems = COLOR_ITEMS.slice(0, this.colorCount);
+    const selectedItems = this.colorCount === 2 ? COLOR_ITEMS.slice(0, 2) : shuffle(COLOR_ITEMS).slice(0, this.colorCount);
     const shuffledCars = shuffle(selectedItems);
     const shuffledGarages = shuffle(selectedItems);
+    if (shuffledGarages.every((item, index) => item === shuffledCars[index])) shuffledGarages.reverse();
 
     this.board.style.setProperty('--item-count', String(this.colorCount));
 
@@ -435,6 +325,7 @@ class ColorGarageActivity implements Activity {
       const garageEl = document.createElement('div');
       garageEl.className = 'color-garage-activity__garage';
       garageEl.dataset.color = item.color;
+      bindLanguage(garageEl, currentLang, lang => garageEl.setAttribute('aria-label', VOCAB[item.garageVocab][lang]));
       garageEl.dataset.parked = 'false';
 
       const img = document.createElement('img');
@@ -460,6 +351,7 @@ class ColorGarageActivity implements Activity {
       carBtn.type = 'button';
       carBtn.className = 'color-garage-activity__car';
       carBtn.dataset.color = item.color;
+      bindLanguage(carBtn, currentLang, lang => carBtn.setAttribute('aria-label', VOCAB[item.carVocab][lang]));
       carBtn.dataset.parked = 'false';
 
       const img = document.createElement('img');
@@ -473,94 +365,20 @@ class ColorGarageActivity implements Activity {
     this.board.append(garageRow, carRow);
   }
 
-  private parkCar(drag: DragState, garage: HTMLElement): void {
-    if (!this.context) return;
-    drag.button.dataset.parked = 'true';
-    drag.button.classList.add('is-parked');
-    garage.dataset.parked = 'true';
-    garage.classList.add('is-parked', 'is-open');
-
-    const gRect = garage.getBoundingClientRect();
-    const cRect = drag.button.getBoundingClientRect();
-    const targetX = gRect.left + (gRect.width - cRect.width) / 2;
-    const targetY = gRect.top + gRect.height * 0.45;
-
-    const currentTranslateX = drag.deltaX;
-    const currentTranslateY = drag.deltaY;
-    const finalTranslateX = currentTranslateX + (targetX - cRect.left);
-    const finalTranslateY = currentTranslateY + (targetY - cRect.top);
-
-    this.context.sfx.play('chime');
-    const item = COLOR_ITEMS.find((c) => c.color === drag.color);
-    if (item) {
-      this.context.speech.speak(item.garageVocab);
-      if (this.banner) {
-        const currentLang = this.context.speech.getLanguage();
-        this.banner.textContent = `✨ ${getI18nText('garageMatch', currentLang)}`;
-      }
-    }
-
-    // 星エフェクト
-    this.particles?.emitStars(gRect.left + gRect.width / 2, gRect.top + gRect.height / 2, 16, [item?.themeColor ?? '#ffd700', '#ffffff']);
-    this.particles?.emitSparkles(gRect.left + gRect.width / 2, gRect.top + gRect.height / 2, 12);
-
-    const anim = drag.button.animate(
-      [
-        { transform: `translate3d(${currentTranslateX}px, ${currentTranslateY}px, 0) scale(1.15)` },
-        { transform: `translate3d(${finalTranslateX}px, ${finalTranslateY}px, 0) scale(0.85)` },
-      ],
-      { duration: 320, easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)', fill: 'forwards' },
-    );
-
-    anim.onfinish = () => {
-      this.parkedCount++;
-      if (this.parkedCount >= this.colorCount) {
-        this.finishRound();
-      }
-    };
-  }
-
-  private returnCar(drag: DragState): void {
-    if (!this.context) return;
-    this.context.sfx.play('pop');
-
-    drag.button.animate(
-      [
-        { transform: `translate3d(${drag.deltaX}px, ${drag.deltaY}px, 0) rotate(6deg)` },
-        { transform: `translate3d(${drag.deltaX * 0.5}px, ${drag.deltaY * 0.5}px, 0) rotate(-6deg)`, offset: 0.5 },
-        { transform: 'translate3d(0, 0, 0) rotate(0deg)' },
-      ],
-      { duration: 380, easing: 'cubic-bezier(0.34, 1.56, 0.64, 1)', fill: 'forwards' },
-    );
-  }
-
   private finishRound(): void {
     if (!this.context || !this.board || this.roundFinishing) return;
     this.roundFinishing = true;
 
     this.context.notifyTaskComplete();
-    this.context.sfx.play('fanfare');
-    this.context.speech.speak('great');
-
-    if (this.banner) {
-      const currentLang = this.context.speech.getLanguage();
-      this.banner.textContent = `🎉 ${getI18nText('garageAllParked', currentLang)}`;
-    }
-
-    this.particles?.emitCelebration(this.board.clientWidth / 2, this.board.clientHeight * 0.45);
-    this.particles?.emitFlowers(this.board.clientWidth / 2, this.board.clientHeight * 0.45, 12);
-
-    // 全車の一斉ジャンプ＆クラクション
-    this.cars.forEach((carBtn) => {
-      carBtn.classList.add('car-jumping');
-    });
+    this.particles?.emitCelebration(this.board.clientWidth / 2, this.board.clientHeight * .42);
+    if (this.banner) setPrompt(this.banner, 'garageAllParked', this.context.speech.getLanguage());
 
     this.resetTimer = window.setTimeout(() => {
       this.resetTimer = null;
       if (!this.context) return;
       this.colorCount = this.colorCount === 2 ? 3 : this.colorCount === 3 ? 4 : 2;
       this.startRound();
-    }, 2200);
+    }, 1700);
   }
 }
 

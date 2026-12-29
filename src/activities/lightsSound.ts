@@ -5,15 +5,15 @@ import carRed from '../assets/car_red.svg';
 import carYellow from '../assets/car_yellow.svg';
 import menuIcon from '../assets/menu_lights-sound.svg';
 import type { Activity, ActivityContext } from '../core/activity';
-import { getI18nText } from '../core/i18n';
+import { VOCAB } from '../core/vocab';
+import { getI18nText, setPrompt, bindLanguage } from '../core/i18n';
 import { ParticleSystem } from '../core/particles';
 import type { SfxName } from '../core/sfx';
 import type { VocabKey } from '../core/vocab';
 
 interface SoundCar {
-  id: string;
+  id: 'red' | 'blue' | 'yellow' | 'green';
   car: string;
-  nameJa: string;
   sfx: SfxName;
   vocab: VocabKey;
   beamColor: string;
@@ -21,10 +21,10 @@ interface SoundCar {
 }
 
 const SOUND_CARS: readonly SoundCar[] = [
-  { id: 'red', car: carRed, nameJa: 'しょうぼうしゃ', sfx: 'siren', vocab: 'siren', beamColor: '255, 61, 48', scaleIndex: 0 },
-  { id: 'blue', car: carBlue, nameJa: 'パトカー', sfx: 'policeSiren', vocab: 'policeSound', beamColor: '68, 138, 255', scaleIndex: 2 },
-  { id: 'yellow', car: carYellow, nameJa: 'ダンプカー', sfx: 'horn', vocab: 'hornSound', beamColor: '255, 215, 64', scaleIndex: 4 },
-  { id: 'green', car: carGreen, nameJa: 'トラック', sfx: 'horn', vocab: 'hornSound', beamColor: '105, 240, 174', scaleIndex: 7 },
+  { id: 'red', car: carRed, sfx: 'siren', vocab: 'siren', beamColor: '255, 61, 48', scaleIndex: 0 },
+  { id: 'blue', car: carBlue, sfx: 'policeSiren', vocab: 'policeSound', beamColor: '68, 138, 255', scaleIndex: 2 },
+  { id: 'yellow', car: carYellow, sfx: 'horn', vocab: 'hornSound', beamColor: '255, 215, 64', scaleIndex: 4 },
+  { id: 'green', car: carGreen, sfx: 'horn', vocab: 'hornSound', beamColor: '105, 240, 174', scaleIndex: 7 },
 ];
 
 const STYLES = `
@@ -64,35 +64,6 @@ const STYLES = `
     color: #15334a;
     pointer-events: none;
     white-space: nowrap;
-  }
-
-  .lights-sound-activity__moon {
-    position: absolute;
-    top: max(72px, calc(env(safe-area-inset-top) + 60px));
-    right: max(48px, calc(env(safe-area-inset-right) + 36px));
-    width: clamp(52px, 7vw, 84px);
-    aspect-ratio: 1;
-    border-radius: 50%;
-    background: #ffe082;
-    box-shadow: 0 0 36px rgb(255 224 130 / 65%), 0 0 70px rgb(255 215 64 / 35%);
-    pointer-events: none;
-    animation: moonGlow 3s ease-in-out infinite alternate;
-  }
-
-  @keyframes moonGlow {
-    from { transform: scale(1); filter: brightness(1); }
-    to { transform: scale(1.06); filter: brightness(1.2); }
-  }
-
-  .lights-sound-activity__star {
-    position: absolute;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: #ffffff;
-    opacity: 0.8;
-    pointer-events: none;
-    box-shadow: 0 0 8px #ffffff;
   }
 
   .lights-sound-activity__row {
@@ -142,7 +113,7 @@ const STYLES = `
     padding: 4px 14px;
     border: 2px solid rgb(255 255 255 / 40%);
     border-radius: 12px;
-    background: rgb(255 255 255 / 20%);
+    background: rgb(15 40 78 / 80%);
     color: #ffffff;
     font-size: clamp(12px, 1.6vw, 16px);
     font-weight: 800;
@@ -177,7 +148,7 @@ const STYLES = `
   }
 
   .lights-sound-activity__car.is-hazarding img {
-    animation: ls-blink 260ms steps(2, jump-none) 6;
+    animation: ls-blink 580ms ease-in-out 2;
   }
 
   @keyframes ls-beam {
@@ -194,12 +165,18 @@ const STYLES = `
     }
   }
 
+  @media (max-height: 500px) {
+    .lights-sound-activity__row { height: min(69vh, 100%); gap: 12px; width: 78%; }
+    .lights-sound-activity__car { padding: 2px; }
+    .lights-sound-activity__car img { height: min(19vh, calc(32vh - 43px)); }
+    .car-label-tag { font-size: 13px; padding: 0 8px; margin-top: 2px; }
+  }
   @keyframes ls-blink {
     0%, 100% {
       filter: brightness(1);
     }
     50% {
-      filter: brightness(2.8) saturate(1.5);
+      filter: brightness(1.4) saturate(1.2);
     }
   }
 `;
@@ -213,14 +190,14 @@ class LightsSoundActivity implements Activity {
   private banner: HTMLDivElement | null = null;
   private listeners: AbortController | null = null;
   private particles: ParticleSystem | null = null;
-  private tapCount = 0;
+  private lastSoundAt = -Infinity;
 
   mount(context: ActivityContext): void {
     this.unmount();
     this.context = context;
     this.root = context.root;
     this.listeners = new AbortController();
-    this.tapCount = 0;
+    this.lastSoundAt = -Infinity;
 
     const style = document.createElement('style');
     style.textContent = STYLES;
@@ -231,32 +208,20 @@ class LightsSoundActivity implements Activity {
     const currentLang = context.speech.getLanguage();
     const banner = document.createElement('div');
     banner.className = 'lights-sound-activity__banner';
-    banner.textContent = `🌙 ${getI18nText('lightsSoundHint', currentLang)}`;
+    setPrompt(banner, 'lightsSoundHint', currentLang);
     this.banner = banner;
-
-    const moon = document.createElement('div');
-    moon.className = 'lights-sound-activity__moon';
-    moon.setAttribute('aria-hidden', 'true');
-
-    const stars = Array.from({ length: 14 }, (_, index) => {
-      const star = document.createElement('span');
-      star.className = 'lights-sound-activity__star';
-      star.style.left = `${(index * 83) % 92 + 3}%`;
-      star.style.top = `${((index * 47) % 36) + 4}%`;
-      star.style.opacity = String(0.4 + ((index * 17) % 50) / 100);
-      return star;
-    });
 
     const row = document.createElement('div');
     row.className = 'lights-sound-activity__row';
-    row.setAttribute('aria-label', 'くるまの おとと ひかりあそび');
+    bindLanguage(row, currentLang, lang => {
+      row.setAttribute('aria-label', getI18nText('activityLightsSound', lang));
+    });
 
     for (const item of SOUND_CARS) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'lights-sound-activity__car';
       button.dataset.carId = item.id;
-      button.setAttribute('aria-label', item.nameJa);
       button.style.setProperty('--beam-color', item.beamColor);
 
       const car = document.createElement('img');
@@ -269,7 +234,11 @@ class LightsSoundActivity implements Activity {
 
       const tag = document.createElement('span');
       tag.className = 'car-label-tag';
-      tag.textContent = item.nameJa;
+      const name = { red: 'fireTruck', blue: 'policeCar', yellow: 'dumpTruck', green: 'cargoTruck' } as const;
+      bindLanguage(tag, currentLang, lang => {
+        tag.textContent = VOCAB[name[item.id]][lang];
+        button.setAttribute('aria-label', tag.textContent);
+      });
 
       button.append(car, beam, tag);
       button.addEventListener('pointerdown', (e) => this.handleCarTap(e, item, button), {
@@ -278,7 +247,7 @@ class LightsSoundActivity implements Activity {
       row.append(button);
     }
 
-    stage.append(banner, moon, ...stars, row);
+    stage.append(banner, row);
     context.root.replaceChildren(style, stage);
 
     this.particles = new ParticleSystem(stage);
@@ -300,17 +269,20 @@ class LightsSoundActivity implements Activity {
     event.preventDefault();
     if (!this.context) return;
 
-    this.tapCount++;
     this.context.notifyTaskComplete();
 
     // 音声＆効果音
-    this.context.sfx.play(item.sfx);
-    this.context.sfx.playScale((this.tapCount * 2) % 8); // ドレミ音階が楽しく巡回
+    const now = performance.now();
+    if (now - this.lastSoundAt >= 350) {
+      this.context.sfx.play(item.sfx);
+      this.context.sfx.playScale(item.scaleIndex);
+      this.lastSoundAt = now;
+    }
     this.context.speech.speak(item.vocab);
 
     if (this.banner) {
       const currentLang = this.context.speech.getLanguage();
-      this.banner.textContent = `✨ ${getI18nText('lightsSoundPlay', currentLang)}`;
+      setPrompt(this.banner, 'lightsSoundPlay', currentLang);
     }
 
     // 光ビーム演出
@@ -331,9 +303,9 @@ class LightsSoundActivity implements Activity {
     const rect = button.getBoundingClientRect();
     const cX = rect.left + rect.width * 0.7;
     const cY = rect.top + rect.height * 0.35;
-    this.particles?.emitMusicNotes(cX, cY, 4);
-    this.particles?.emitSparkles(cX, cY, 14, `rgb(${item.beamColor})`);
-    this.particles?.emitStars(cX, cY, 8);
+    this.particles?.emitMusicNotes(cX, cY, 2);
+    this.particles?.emitSparkles(cX, cY, 4, `rgb(${item.beamColor})`);
+
   }
 }
 

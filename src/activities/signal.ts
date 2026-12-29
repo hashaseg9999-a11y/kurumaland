@@ -1,4 +1,4 @@
-import bgRoad from '../assets/bg_road.webp';
+import bgRoad from '../assets/village.svg';
 import carBlue from '../assets/car_blue.svg';
 import carGreen from '../assets/car_green.svg';
 import carRed from '../assets/car_red.svg';
@@ -6,9 +6,9 @@ import carYellow from '../assets/car_yellow.svg';
 import menuIcon from '../assets/menu_signal.svg';
 import signalImage from '../assets/signal.svg';
 import type { Activity, ActivityContext } from '../core/activity';
-import { getI18nText } from '../core/i18n';
+import { bindLanguage, getI18nText } from '../core/i18n';
 import { ParticleSystem } from '../core/particles';
-import type { VocabKey } from '../core/vocab';
+import { VOCAB, type VocabKey } from '../core/vocab';
 
 interface CarInfo {
   image: string;
@@ -28,53 +28,46 @@ const STYLES = `
     position: absolute;
     inset: 0;
     overflow: hidden;
-    background: #dff4ff url("${bgRoad}") center / cover no-repeat;
+    background: #dff4ff url("${bgRoad}") center / 100% 100% no-repeat;
     touch-action: none;
   }
 
-  /* Status Banner for 2-3yo cognitive guidance */
   .signal-activity__banner {
     position: absolute;
-    top: max(16px, env(safe-area-inset-top));
+    max-width: 1px;
+    max-height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .motor-pool {
+    position: absolute;
     left: 50%;
+    top: max(10px, env(safe-area-inset-top));
     transform: translateX(-50%);
-    z-index: 10;
     display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 8px 24px;
-    border: 4px solid #ffffff;
-    border-radius: 30px;
-    background: rgb(255 255 255 / 92%);
-    box-shadow: 0 8px 20px rgb(21 51 74 / 16%);
-    font-size: clamp(16px, 2.4vw, 24px);
-    font-weight: 800;
-    color: #15334a;
-    pointer-events: none;
-    transition: background 250ms ease, color 250ms ease, transform 200ms ease;
+    gap: min(1.5vw, 18px);
   }
-
-  .signal-activity__banner.is-red {
-    background: #ffebee;
-    color: #c62828;
-    border-color: #ef5350;
+  .motor-pool button {
+    border-radius: 30%;
+    border: 4px solid white;
+    background: #ffffffb0;
+    box-shadow: 0 5px #468aa83b;
+    width: clamp(80px, 11vw, 130px);
+    height: clamp(80px, 12vh, 108px);
+    padding: 3px;
+    cursor: pointer;
   }
-
-  .signal-activity__banner.is-green {
-    background: #e8f5e9;
-    color: #2e7d32;
-    border-color: #66bb6a;
+  @media (max-height: 420px) {
+    .signal-activity .signal-activity__signal { right: 9%; }
   }
-
-  .signal-activity__banner.is-railroad {
-    background: #fff8e1;
-    color: #f57f17;
-    border-color: #fbc02d;
+  .motor-pool button[aria-pressed=true] {
+    background: #fff5c9;
+    border-color: #ffb834;
   }
-
+  .motor-pool img { width: 100%; height: 100%; object-fit: contain; }
+  .signal-activity:has(.is-driving) .motor-pool { visibility: hidden; }
   .signal-activity__signal,
-  .signal-activity__car,
-  .signal-activity__crossing {
+  .signal-activity__car {
     position: absolute;
     z-index: 2;
     padding: 0;
@@ -86,10 +79,10 @@ const STYLES = `
 
   /* Traffic Light */
   .signal-activity__signal {
-    top: clamp(80px, 12vh, 120px);
-    right: clamp(38px, 8vw, 110px);
-    width: clamp(120px, 14vw, 180px);
-    height: clamp(260px, 44vh, 400px);
+    bottom: 31%;
+    right: 12%;
+    width: max(80px, min(20vh, 15vw));
+    aspect-ratio: 10/23;
     transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
 
@@ -107,7 +100,7 @@ const STYLES = `
   .signal-activity__lamp {
     position: absolute;
     left: 50%;
-    width: 36%;
+    width: 39%;
     aspect-ratio: 1;
     border-radius: 50%;
     opacity: 0.15;
@@ -116,17 +109,17 @@ const STYLES = `
   }
 
   .signal-activity__lamp--red {
-    top: 10.5%;
+    top: 7.6%;
     background: #ff3b30;
   }
 
   .signal-activity__lamp--yellow {
-    top: 36%;
+    top: 30.2%;
     background: #ffcc00;
   }
 
   .signal-activity__lamp--green {
-    top: 61.5%;
+    top: 52.8%;
     background: #30d158;
   }
 
@@ -148,98 +141,37 @@ const STYLES = `
     transform: translateX(-50%) scale(1.18);
   }
 
-  /* Railroad Crossing Gate (カンカンカン踏切) */
-  .signal-activity__crossing {
-    top: clamp(70px, 10vh, 110px);
-    right: clamp(38px, 8vw, 110px);
-    width: clamp(130px, 15vw, 190px);
-    height: clamp(260px, 44vh, 400px);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: flex-end;
-  }
-
-  .crossing-pole {
-    position: relative;
-    width: 24px;
-    height: 80%;
-    background: repeating-linear-gradient(45deg, #212121 0 16px, #fbc02d 16px 32px);
-    border: 3px solid #ffffff;
-    border-radius: 12px;
-    box-shadow: 0 6px 12px rgb(0 0 0 / 25%);
-  }
-
-  .crossing-lights {
+  .signal-activity__signal.is-red::after {
+    content: "";
     position: absolute;
-    top: 10px;
-    left: 50%;
-    transform: translateX(-50%);
-    display: flex;
-    gap: 18px;
-    padding: 6px 12px;
-    background: #212121;
-    border: 3px solid #ffffff;
-    border-radius: 20px;
+    inset: 1% 4% 23%;
+    border: 5px solid #fff;
+    border-radius: 7vh;
+    animation: touch-light 1.5s ease-out 3;
+    opacity: 0;
   }
-
-  .crossing-light {
-    width: 28px;
-    height: 28px;
-    border-radius: 50%;
-    background: #ff3b30;
-    opacity: 0.2;
-    transition: opacity 150ms ease, box-shadow 150ms ease;
+  @keyframes touch-light {
+    0% { opacity: .95; scale: 1; }
+    90% { opacity: 0; scale: 1.18; }
   }
-
-  .crossing-light.is-flashing {
-    opacity: 1;
-    box-shadow: 0 0 24px #ff3b30, 0 0 40px rgb(255 59 48 / 80%);
-  }
-
-  .crossing-bar {
+  .signal-activity__car.car-jumping::after {
+    content: "";
     position: absolute;
-    bottom: 30px;
-    left: 12px;
-    width: clamp(160px, 25vw, 280px);
-    height: 18px;
-    background: repeating-linear-gradient(45deg, #212121 0 20px, #fbc02d 20px 40px);
-    border: 3px solid #ffffff;
-    border-radius: 8px;
-    transform-origin: 10px 50%;
-    transform: rotate(-75deg);
-    transition: transform 600ms cubic-bezier(0.34, 1.56, 0.64, 1);
+    top: 33%;
+    right: -52%;
+    width: 63%;
+    height: 46%;
+    background: linear-gradient(90deg,#fff9bd,#fff9bd00);
+    clip-path: polygon(0 45%, 100% 0, 100% 100%, 0 55%);
+    animation: beam 650ms both;
   }
-
-  .crossing-bar.is-closed {
-    transform: rotate(0deg);
-  }
-
-  /* Passing Train */
-  .signal-activity__train {
-    position: absolute;
-    top: clamp(60px, 14vh, 120px);
-    left: -600px;
-    height: clamp(80px, 15vh, 130px);
-    z-index: 1;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    pointer-events: none;
-  }
-
-  .train-car {
-    height: 100%;
-    width: auto;
-    filter: drop-shadow(0 8px 12px rgb(0 0 0 / 25%));
-  }
-
+  @keyframes beam { 100% { opacity: 0; } }
   /* Main Vehicle */
   .signal-activity__car {
-    bottom: clamp(40px, 7vh, 76px);
-    left: clamp(34px, 7vw, 94px);
-    width: clamp(210px, 29vw, 370px);
-    height: clamp(130px, 23vh, 210px);
+    bottom: 12.5%;
+    left: 9%;
+    width: min(39vw, 56vh);
+    aspect-ratio: 200 / 135;
     transform-origin: 50% 85%;
     transition: transform 180ms ease;
   }
@@ -249,10 +181,6 @@ const STYLES = `
     height: 100%;
     object-fit: contain;
     filter: drop-shadow(0 12px 14px rgb(21 51 74 / 22%));
-  }
-
-  .signal-activity__car.is-waiting {
-    animation: car-idle-bounce 2s ease-in-out infinite;
   }
 
   .signal-activity__car.is-driving {
@@ -281,19 +209,33 @@ class SignalActivity implements Activity {
   private smokeIntervalId: number | null = null;
   private entranceTimerId: number | null = null;
   private carIndex = 0;
+  private yellowTimer: number | null = null;
+  private choices: HTMLButtonElement[] = [];
+
+  private choose(index: number): void {
+    if (!this.carImage || !this.context) return;
+    this.carIndex = index;
+    const car = CARS[index]!;
+    this.carImage.src = car.image;
+    this.carButton?.setAttribute('aria-label', VOCAB[car.vocab][this.context.speech.getLanguage()]);
+    this.choices.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
+  }
+
+  private launch(): void {
+    if (this.yellowTimer !== null) window.clearTimeout(this.yellowTimer);
+    this.yellowTimer = null;
+    if (!this.context || this.isDriving || this.state !== 'yellow') return;
+    this.setSignalState('green');
+    this.startCar();
+  }
 
   private readonly handleSignalPointerDown = (event: PointerEvent): void => {
     event.preventDefault();
     if (!this.context || this.isDriving) return;
 
-    if (this.state === 'red') {
-      this.setSignalState('yellow');
-    } else if (this.state === 'yellow') {
-      this.setSignalState('green');
-      this.startCar();
-    } else {
-      this.setSignalState('red');
-    }
+    if (this.state !== 'red') return;
+    this.setSignalState('yellow');
+    this.yellowTimer = window.setTimeout(() => this.launch(), 350);
   };
 
   private readonly handleCarPointerDown = (event: PointerEvent): void => {
@@ -304,13 +246,12 @@ class SignalActivity implements Activity {
     this.context.sfx.play('horn');
     this.context.speech.speak(currentCar.vocab);
 
-    // 車両のジャンプ＆星と音符の飛び出し
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) this.signalButton?.animate([{ scale: '1' }, { scale: '1.09' }, { scale: '1' }], 460);
     this.carButton.classList.remove('car-jumping');
-    void this.carButton.offsetWidth; // reflow
+    void this.carButton.offsetWidth;
     this.carButton.classList.add('car-jumping');
 
     const rect = this.carButton.getBoundingClientRect();
-    this.particles?.emitSparkles(rect.left + rect.width * 0.7, rect.top + rect.height * 0.3, 12, '#ffd700');
     this.particles?.emitMusicNotes(rect.left + rect.width * 0.5, rect.top + rect.height * 0.2, 3);
   };
 
@@ -334,14 +275,15 @@ class SignalActivity implements Activity {
     // Status Guidance Banner
     const banner = document.createElement('div');
     banner.className = 'signal-activity__banner is-red';
-    banner.textContent = `🛑 ${getI18nText('signalHintStop', currentLang)}`;
+    banner.setAttribute('role', 'status');
+    banner.textContent = getI18nText('signalHintStop', currentLang);
     this.banner = banner;
 
     // Traffic Light Button
     const signalButton = document.createElement('button');
     signalButton.type = 'button';
     signalButton.className = 'signal-activity__signal is-red';
-    signalButton.setAttribute('aria-label', '信号機をタップして青にしよう');
+    signalButton.setAttribute('aria-label', getI18nText('signalHintStop', currentLang));
 
     const signal = document.createElement('img');
     signal.src = signalImage;
@@ -360,7 +302,6 @@ class SignalActivity implements Activity {
     const carButton = document.createElement('button');
     carButton.type = 'button';
     carButton.className = 'signal-activity__car is-waiting';
-    carButton.setAttribute('aria-label', 'くるま');
 
     const car = document.createElement('img');
     car.src = CARS[0]!.image;
@@ -368,13 +309,39 @@ class SignalActivity implements Activity {
     car.draggable = false;
     carButton.append(car);
 
-    stage.append(banner, signalButton, carButton);
+    const pool = document.createElement('div');
+    pool.className = 'motor-pool';
+    this.choices = CARS.map((item, index) => {
+      const choice = document.createElement('button');
+      choice.type = 'button';
+      const toy = document.createElement('img');
+      toy.alt = VOCAB[item.vocab][currentLang];
+      toy.src = item.image;
+      choice.append(toy);
+      choice.addEventListener('click', () => {
+        if (this.state !== 'red' || this.isDriving) return;
+        this.choose(index);
+        context.speech.speak(item.vocab);
+        this.carImage?.animate([{ scale: '.86' }, { scale: '1' }], 240);
+      });
+      pool.append(choice);
+      return choice;
+    });
+    stage.append(banner, pool, signalButton, carButton);
     context.root.replaceChildren(style, stage);
 
     this.particles = new ParticleSystem(stage);
     this.signalButton = signalButton;
     this.carButton = carButton;
     this.carImage = car;
+    this.choose(0);
+    bindLanguage(stage, currentLang, lang => {
+      this.choices.forEach((choice, i) => {
+        choice.setAttribute('aria-label', VOCAB[CARS[i]!.vocab][lang]);
+      });
+      carButton.setAttribute('aria-label', VOCAB[CARS[this.carIndex]!.vocab][lang]);
+      this.updateSignalLabel();
+    });
 
     signalButton.addEventListener('pointerdown', this.handleSignalPointerDown, {
       signal: this.listeners.signal,
@@ -388,6 +355,9 @@ class SignalActivity implements Activity {
   }
 
   unmount(): void {
+    this.choices = [];
+    if (this.yellowTimer !== null) window.clearTimeout(this.yellowTimer);
+    this.yellowTimer = null;
     if (this.smokeIntervalId !== null) window.clearInterval(this.smokeIntervalId);
     if (this.entranceTimerId !== null) window.clearTimeout(this.entranceTimerId);
     this.smokeIntervalId = null;
@@ -419,55 +389,37 @@ class SignalActivity implements Activity {
     this.signalButton.className = `signal-activity__signal is-${newState}`;
 
     this.context.sfx.play('tick');
-    const currentLang = this.context.speech.getLanguage();
+    this.updateSignalLabel();
+    if (newState === 'green') this.context.speech.speak('go');
+  }
 
-    if (newState === 'red') {
-      if (this.banner) {
-        this.banner.className = 'signal-activity__banner is-red';
-        this.banner.textContent = `🛑 ${getI18nText('signalHintStop', currentLang)}`;
-      }
-      this.context.speech.speak('stop');
-    } else if (newState === 'yellow') {
-      if (this.banner) {
-        this.banner.className = 'signal-activity__banner';
-        this.banner.textContent = `⚠️ ${getI18nText('signalHintCaution', currentLang)}`;
-      }
-      this.context.speech.speak('caution');
-    } else if (newState === 'green') {
-      if (this.banner) {
-        this.banner.className = 'signal-activity__banner is-green';
-        this.banner.textContent = `🟢 ${getI18nText('signalHintGo', currentLang)}`;
-      }
-      this.context.speech.speak('go');
-    }
+  private updateSignalLabel(): void {
+    if (!this.context || !this.signalButton || !this.banner) return;
+    const key = this.state === 'red' ? 'signalHintStop' : this.state === 'yellow' ? 'signalHintCaution' : 'signalHintGo';
+    const message = getI18nText(key, this.context.speech.getLanguage());
+    this.banner.className = `signal-activity__banner is-${this.state}`;
+    this.banner.textContent = message;
+    this.signalButton.setAttribute('aria-label', message);
   }
 
   private startCar(): void {
     if (!this.context || !this.carButton || !this.carImage || !this.root) return;
     this.isDriving = true;
-    this.carButton.classList.remove('is-waiting');
+    this.carButton.classList.remove('is-waiting', 'car-jumping');
     this.carButton.classList.add('is-driving', 'car-driving');
 
     this.context.sfx.play('engine');
-    this.context.notifyTaskComplete();
-
-    // 信号機から星が弾ける
-    if (this.signalButton) {
-      const sRect = this.signalButton.getBoundingClientRect();
-      this.particles?.emitStars(sRect.left + sRect.width / 2, sRect.top + sRect.height * 0.7, 20);
-    }
 
     const stageWidth = this.root.clientWidth;
     const currentCarRect = this.carButton.getBoundingClientRect();
     const driveDistance = stageWidth - currentCarRect.left + 120;
 
-    // 走る時の煙と虹トレイル
+    // Tiny puffs stay close to the rear wheel.
     this.smokeIntervalId = window.setInterval(() => {
       if (!this.carButton) return;
       const rect = this.carButton.getBoundingClientRect();
       this.particles?.emitSmokePuffs(rect.left + 20, rect.bottom - 20, 2);
-      this.particles?.emitRainbowTrail(rect.left + 40, rect.bottom - 15);
-    }, 90);
+    }, 185);
 
     const animation = this.carButton.animate(
       [
@@ -476,7 +428,7 @@ class SignalActivity implements Activity {
         { transform: `translateX(${driveDistance}px) scale(1.06)` },
       ],
       {
-        duration: 1700,
+        duration: 1280,
         easing: 'cubic-bezier(0.45, 0, 0.55, 1)',
         fill: 'forwards',
       },
@@ -486,6 +438,7 @@ class SignalActivity implements Activity {
     animation.onfinish = () => {
       if (this.smokeIntervalId !== null) window.clearInterval(this.smokeIntervalId);
       this.smokeIntervalId = null;
+      animation.cancel();
       this.driveAnimation = null;
       this.onCarExited();
     };
@@ -494,23 +447,18 @@ class SignalActivity implements Activity {
   private onCarExited(): void {
     if (!this.context || !this.carButton || !this.carImage || !this.root) return;
 
-    // ゴール時の大歓声＆紙吹雪＆花
-    this.context.sfx.play('fanfare');
-    this.context.speech.speak('great');
-    this.particles?.emitCelebration(this.root.clientWidth / 2, this.root.clientHeight * 0.4);
-    this.particles?.emitFlowers(this.root.clientWidth / 2, this.root.clientHeight * 0.4, 10);
-
-    // 次の車を選択
-    this.carIndex++;
-    const nextCar = CARS[this.carIndex % CARS.length]!;
-    this.carImage.src = nextCar.image;
+    this.context.notifyTaskComplete();
+    this.context.sfx.play('chime');
+    this.particles?.emitStars(this.root.clientWidth * .85, this.root.clientHeight * .72, 5);
+    this.choose((this.carIndex + 1) % CARS.length);
+    const nextCar = CARS[this.carIndex]!;
 
     // 次の車が左から入ってくる
     const stageWidth = this.root.clientWidth;
-    const targetLeft = Math.max(34, stageWidth * 0.07);
+    const targetLeft = stageWidth * .09 + this.carButton.offsetWidth;
 
     this.carButton.classList.remove('car-driving');
-    this.carButton.style.transform = `translateX(-${targetLeft + 380}px)`;
+    this.carButton.style.transform = `translateX(-${targetLeft + 12}px)`;
 
     this.entranceTimerId = window.setTimeout(() => {
       this.entranceTimerId = null;
@@ -519,12 +467,12 @@ class SignalActivity implements Activity {
       this.context.sfx.play('engine');
       const entranceAnim = this.carButton.animate(
         [
-          { transform: `translateX(-${targetLeft + 380}px)` },
+          { transform: `translateX(-${targetLeft + 12}px)` },
           { transform: 'translateX(14px)', offset: 0.85 },
           { transform: 'translateX(0)' },
         ],
         {
-          duration: 1000,
+          duration: 560,
           easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
           fill: 'forwards',
         },
@@ -532,6 +480,8 @@ class SignalActivity implements Activity {
 
       this.entranceAnimation = entranceAnim;
       entranceAnim.onfinish = () => {
+        if (this.carButton) this.carButton.style.transform = '';
+        entranceAnim.cancel();
         this.entranceAnimation = null;
         this.isDriving = false;
         this.setSignalState('red');
@@ -539,7 +489,7 @@ class SignalActivity implements Activity {
         this.carButton?.classList.add('is-waiting');
         this.context?.speech.speak(nextCar.vocab);
       };
-    }, 700);
+    }, 135);
   }
 }
 

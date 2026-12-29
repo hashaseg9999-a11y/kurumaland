@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { pickToy } from '../pickToy';
 import { createCar } from '../cars';
 import { type CarColorName, type GameContext, type GameModule } from '../contracts';
 import { removeAndDispose } from '../objectCleanup';
@@ -6,12 +7,14 @@ import { releaseGameBase } from '../gameLifecycle';
 import { createCameraMicroPulse, createGameHud, createParticleBurst } from '../gameHud';
 
 const COLORS: readonly CarColorName[] = ['red', 'blue', 'yellow', 'green'];
-const LANES: Record<CarColorName, [number, number]> = {
-  red: [-3.4, 3.4],
-  blue: [-3.7, 3.1],
-  yellow: [-3.1, 3.7],
-  green: [-3.25, 3.25],
-};
+// Every pair must start in front of the camera, with a clear return position.
+function resetPosition(group: THREE.Group, big: boolean, color: CarColorName): void {
+  // Spread the rear pair out in depth, so the yellow bonnet does not
+  // intercept a touch on the centre of the green car behind it.
+  group.scale.setScalar(big ? 1.24 : 0.78);
+  const row = COLORS.indexOf(color);
+  group.position.set(big ? -6.1 : 6.1, 0, 4.2 - row * 4.75);
+}
 
 interface SizedCar {
   group: THREE.Group;
@@ -52,12 +55,12 @@ export class BigSmallGame implements GameModule {
 
   mount(context: GameContext): void {
     this.context = context;
-    this.hud = createGameHud(context, 'おおきい・ちいさい');
+    this.hud = createGameHud(context);
     this.hud.setProgress(0, 8);
     context.world.setCameraPreset('size');
     this.particles = createParticleBurst(context.world);
     this.cameraPulse = createCameraMicroPulse(context.world);
-    for (const color of COLORS) this.buildSlots(color);
+    this.buildSlots();
     for (const color of COLORS) this.buildPair(color);
     this.cleanup.push(
       context.world.onPointerDown((event, raycaster) => this.startDrag(event, raycaster)),
@@ -86,9 +89,9 @@ export class BigSmallGame implements GameModule {
     this.context = null;
   }
 
-  private buildSlots(color: CarColorName): void {
+  private buildSlots(): void {
     if (!this.context) return;
-    const positions = LANES[color]!;
+    const positions = [-3.2, 3.2];
     for (const [index, x] of positions.entries()) {
       const big = index === 0;
       const visual = new THREE.Group();
@@ -106,8 +109,8 @@ export class BigSmallGame implements GameModule {
       const edgeMaterial = new THREE.MeshBasicMaterial({ color: big ? '#ffd54f' : '#81d4fa', transparent: true, opacity: 0.24 });
       const coloredEdge = new THREE.Mesh(edgeGeometry, edgeMaterial);
       coloredEdge.position.set(0, 0.01, -3.5);
-      const label = this.createSlotLabel(big ? 'おおきい' : 'ちいさい', big ? '#e65100' : '#01579b');
-      label.mesh.position.set(0, 1.15, big ? -6.35 : -5.45);
+      const label = this.createSlotLabel(big, big ? '#e65100' : '#01579b');
+      label.mesh.position.set(0, 1.75, big ? -6.6 : -5.75);
       const arrowCanvas = document.createElement('canvas');
       arrowCanvas.width = 256;
       arrowCanvas.height = 128;
@@ -119,7 +122,7 @@ export class BigSmallGame implements GameModule {
         // Outward-pointing arrows: size up cue.
         for (const side of [-1, 1]) {
           const cx = 128 + side * 62;
-          const dir = side;
+          const dir = -side;
           arrowContext.moveTo(cx - dir * 34, 64);
           arrowContext.lineTo(cx + dir * 22, 24);
           arrowContext.lineTo(cx + dir * 22, 46);
@@ -133,7 +136,7 @@ export class BigSmallGame implements GameModule {
         // Inward-pointing arrows: size down cue.
         for (const side of [-1, 1]) {
           const cx = 128 + side * 40;
-          const dir = -side;
+          const dir = side;
           arrowContext.moveTo(cx, 64);
           arrowContext.lineTo(cx + dir * 30, 28);
           arrowContext.lineTo(cx + dir * 30, 100);
@@ -152,7 +155,7 @@ export class BigSmallGame implements GameModule {
       const arrowGeometry = new THREE.PlaneGeometry(2.3, 1.15);
       const arrowMesh = new THREE.Mesh(arrowGeometry, arrowMaterial);
       arrowMesh.rotation.x = -Math.PI / 6;
-      arrowMesh.position.set(0, 0.9, big ? -5.4 : -4.6);
+      arrowMesh.position.set(0, 0.45, big ? -5.6 : -4.7);
       visual.add(arrowMesh);
       visual.add(coloredEdge, frame, label.mesh);
       visual.position.x = x!;
@@ -161,7 +164,7 @@ export class BigSmallGame implements GameModule {
     }
   }
 
-  private createSlotLabel(text: string, color: string): { mesh: THREE.Mesh; texture: THREE.CanvasTexture } {
+  private createSlotLabel(big: boolean, color: string): { mesh: THREE.Mesh; texture: THREE.CanvasTexture } {
     const canvas = document.createElement('canvas');
     canvas.width = 512;
     canvas.height = 160;
@@ -173,10 +176,16 @@ export class BigSmallGame implements GameModule {
     drawingContext.lineWidth = 10;
     drawingContext.strokeRect(16, 20, 480, 120);
     drawingContext.fillStyle = color;
-    drawingContext.font = 'bold 76px sans-serif';
-    drawingContext.textAlign = 'center';
-    drawingContext.textBaseline = 'middle';
-    drawingContext.fillText(text, 256, 86);
+    // A car silhouette keeps the sign readable in any language.
+    drawingContext.translate(256, 80);
+    if (!big) drawingContext.scale(.55, .55);
+    drawingContext.fillRect(-132, -16, 264, 48);
+    drawingContext.fillRect(-84, -46, 144, 36);
+    for (const x of [-90, 90]) {
+      drawingContext.beginPath();
+      drawingContext.arc(x, 30, 20, 0, Math.PI * 2);
+      drawingContext.fill();
+    }
 
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
@@ -195,14 +204,11 @@ export class BigSmallGame implements GameModule {
 
   private buildPair(color: CarColorName): void {
     if (!this.context) return;
-    const bigCar = createCar(color, 1.45);
-    const smallCar = createCar(color, 0.78);
-    const z = 3.4 + Math.random() * 1.2;
-    const laneIndex = this.cars.filter((car) => car.big === true).length;
-    bigCar.position.set(-6.4, 0, z - laneIndex * 4.4);
-    smallCar.position.set(5.9, 0, z + 1.1 + laneIndex * 4.4);
-    bigCar.rotation.y = Math.PI;
-    smallCar.rotation.y = Math.PI;
+    const bigCar = createCar(color);
+    const smallCar = createCar(color);
+    resetPosition(bigCar, true, color);
+    resetPosition(smallCar, false, color);
+
     this.context.world.add(bigCar, smallCar);
     this.cars.push(
       { group: bigCar, color, big: true, dragging: false },
@@ -212,11 +218,7 @@ export class BigSmallGame implements GameModule {
 
   private startDrag(event: PointerEvent, raycaster: THREE.Raycaster): void {
     if (!this.context || this.pointerId !== null || !this.cars.some((car) => !car.parked)) return;
-    const hit = raycaster.intersectObjects(this.cars.filter((car) => !car.parked).map((car) => car.group), true)[0];
-    if (!hit) return;
-    let selected = hit.object;
-    while (selected.parent && !this.cars.some((car) => car.group === selected)) selected = selected.parent!;
-    const found = this.cars.find((car) => car.group === selected);
+    const found = pickToy(this.context.world, event, raycaster, this.cars.filter((car) => !car.parked), (car) => car.group, 0.8);
     if (!found) return;
     this.dragged = found;
     this.pointerId = event.pointerId;
@@ -241,9 +243,16 @@ export class BigSmallGame implements GameModule {
       const item = this.dragged;
       if (!this.context || !item) return;
       const slotX = item.big ? -3.2 : 3.2;
-      if (Math.abs(item.group.position.x - slotX) < 2.15 && item.group.position.z < -0.5) {
+      if (event.type === 'pointerup' && Math.abs(item.group.position.x - slotX) < 2.15 && item.group.position.z < -0.5) {
+        // Four arrivals per bay. Keep every car visible in the order it arrived.
+        const index = this.cars.filter((car) => car.parked && car.big === item.big).length;
         item.parked = true;
-        item.group.position.set(slotX, 0, -3.5);
+        item.group.scale.setScalar(item.big ? 0.79 : 0.53);
+        item.group.position.set(
+          slotX + (index % 2 - 0.5) * (item.big ? 1.72 : 1.16),
+          0.1,
+          -3.5 + (Math.floor(index / 2) - 0.5) * (item.big ? 2.45 : 1.75),
+        );
         item.group.rotation.y = 0;
         item.rejectUntil = undefined;
         const slot = this.slots.find((entry) => entry.big === item.big);
@@ -251,22 +260,23 @@ export class BigSmallGame implements GameModule {
           slot.bounceUntil = performance.now() + 620;
           slot.flashUntil = performance.now() + 540;
         }
-        this.particles?.burst({ x: item.group.position.x, y: 1, z: item.group.position.z }, { count: 16 });
+        this.particles?.burst({ x: item.group.position.x, y: 1, z: item.group.position.z }, { count: 5 });
         this.cameraPulse?.trigger();
         this.context.sfx('chime');
         this.context.speak(item.big ? 'おおきい！' : 'ちいさい！');
         this.context.complete();
         this.hud?.setProgress(this.cars.filter((car) => car.parked).length, 8);
         if (!this.cars.some((car) => !car.parked)) {
-          this.hud?.celebrate('できた！');
           this.resetTimer = window.setTimeout(() => this.reset(), 1200);
         }
       } else {
-        if (item.group.position.z < -0.5) this.context.sfx('softNo');
-        item.rejectUntil = performance.now() + 420;
-        item.group.position.z = item.big ? 3.4 + Math.random() * 1.2 : 4.5 + Math.random() * 1.2;
-        item.lastEvent = undefined;
+        if (event.type === 'pointerup' && item.group.position.z < -0.5) {
+          this.context.sfx('softNo');
+          item.rejectUntil = performance.now() + 360;
+        }
+        resetPosition(item.group, item.big, item.color);
       }
+      item.lastEvent = undefined;
       item.dragging = false;
       this.dragged = null;
       this.pointerId = null;
@@ -319,7 +329,7 @@ export class BigSmallGame implements GameModule {
   private update(): void {
     const time = performance.now() / 1000;
     const now = performance.now();
-    const targetBig = this.cars.find((car) => !car.parked)?.big;
+    const targetBig = this.dragged?.big;
     const delta = this.lastFrameAt === null ? 1 / 60 : Math.min(0.1, Math.max(0, (now - this.lastFrameAt) / 1000));
     this.lastFrameAt = now;
     this.particles?.update(delta);
@@ -360,10 +370,8 @@ export class BigSmallGame implements GameModule {
     this.hud?.setProgress(0, 8);
     for (const car of this.cars) {
       car.parked = false;
-      const z = 3.4 + Math.random() * 1.2;
-      const laneIndex = this.cars.filter((entry) => entry.big === car.big && this.cars.indexOf(entry) < this.cars.indexOf(car)).length;
-      car.group.position.set(car.big ? -6.4 : 5.9, 0, car.big ? z - laneIndex * 4.4 : z + 1.1);
-      car.group.rotation.y = Math.PI;
+      resetPosition(car.group, car.big, car.color);
+      car.group.rotation.y = 0;
     }
   }
 }

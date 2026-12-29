@@ -1,3 +1,6 @@
+import dirtyYellow from '../assets/car_dirty_yellow.svg';
+import dirtyGreen from '../assets/car_dirty_green.svg';
+import dirtyBlue from '../assets/car_dirty_blue.svg';
 import backgroundCarWash from '../assets/bg_car_wash.webp';
 import carBlue from '../assets/car_blue.svg';
 import carDirty from '../assets/car_dirty.svg';
@@ -10,7 +13,7 @@ import washHose from '../assets/wash_hose.svg';
 import washSponge from '../assets/wash_sponge.svg';
 import washTowel from '../assets/wash_towel.svg';
 import type { Activity, ActivityContext } from '../core/activity';
-import { getI18nText, type I18nKey } from '../core/i18n';
+import { setPrompt, bindLanguage, getI18nText } from '../core/i18n';
 import { ParticleSystem } from '../core/particles';
 import type { VocabKey } from '../core/vocab';
 
@@ -37,12 +40,12 @@ interface VehicleInfo {
 
 const VEHICLES: readonly VehicleInfo[] = [
   { clean: carRed, dirty: carDirty, nameJa: 'しょうぼうしゃ', vocab: 'fireTruck' },
-  { clean: carBlue, dirty: carDirty, nameJa: 'パトカー', vocab: 'policeCar' },
-  { clean: carYellow, dirty: carDirty, nameJa: 'ダンプカー', vocab: 'dumpTruck' },
-  { clean: carGreen, dirty: carDirty, nameJa: 'トラック', vocab: 'cargoTruck' },
+  { clean: carBlue, dirty: dirtyBlue, nameJa: 'パトカー', vocab: 'policeCar' },
+  { clean: carYellow, dirty: dirtyYellow, nameJa: 'ダンプカー', vocab: 'dumpTruck' },
+  { clean: carGreen, dirty: dirtyGreen, nameJa: 'トラック', vocab: 'cargoTruck' },
 ];
 
-const TOOL_LABELS = ['① スポンジ', '② シャワー', '③ タオル'] as const;
+const TOOL_LABELS = ['carWashHintSponge', 'carWashHintShower', 'carWashHintTowel'] as const;
 const TOOL_VOCAB = ['sponge', 'water', 'clean'] as const;
 
 const WASH_STYLES = `
@@ -122,7 +125,7 @@ const WASH_STYLES = `
   }
 
   .kl-wash__car {
-    object-fit: contain;
+    object-fit: fill;
     pointer-events: none;
   }
 
@@ -173,6 +176,30 @@ const WASH_STYLES = `
       transform 180ms ease;
   }
 
+  .kl-wash__tool.is-used::after {
+    content: '✓';
+    position: absolute;
+    top: 0;
+    right: 0;
+    font-weight: 900;
+    color: #187754;
+    font-size: 28px;
+  }
+  .kl-wash__tool { position: relative; }
+  @media (max-height: 480px) {
+    .kl-wash__tray {
+      height: 100px;
+      left: max(12vw, env(safe-area-inset-left));
+      right: max(12vw, env(safe-area-inset-right));
+      gap: 5vw;
+      bottom: max(8px, env(safe-area-inset-bottom));
+    }
+    .kl-wash__tool { width: 84px; height: 84px; padding: 4px; }
+    .kl-wash__bay {
+      width: min(56vw, (100vh - 188px) * 4 / 3);
+      top: 65px;
+    }
+  }
   .kl-wash__tool.is-active {
     border-color: #ffd15c;
     box-shadow:
@@ -181,7 +208,7 @@ const WASH_STYLES = `
     cursor: grab;
     opacity: 1;
     transform: scale(1.08);
-    animation: kl-wash-tool-pulse 2.2s ease-in-out infinite;
+    animation: kl-wash-tool-pulse 2.2s ease-in-out 2;
   }
 
   .kl-wash__tool img {
@@ -353,12 +380,12 @@ class CarWashActivity implements Activity {
     const currentLang = context.speech.getLanguage();
     const banner = document.createElement('div');
     banner.className = 'kl-wash__banner';
-    banner.textContent = `🧼 ${getI18nText('carWashHintSponge', currentLang)}`;
+    setPrompt(banner, 'carWashHintSponge', currentLang);
     this.banner = banner;
 
     const bay = document.createElement('div');
     bay.className = 'kl-wash__bay';
-    bay.setAttribute('aria-label', 'くるまをこすって洗う');
+    bindLanguage(bay, currentLang, lang => bay.setAttribute('aria-label', getI18nText('activityCarWash', lang)));
 
     const visual = document.createElement('div');
     visual.className = 'kl-wash__visual';
@@ -387,7 +414,7 @@ class CarWashActivity implements Activity {
     const tray = document.createElement('div');
     tray.className = 'kl-wash__tray';
     tray.setAttribute('role', 'group');
-    tray.setAttribute('aria-label', '洗車の道具');
+    bindLanguage(tray, currentLang, lang => tray.setAttribute('aria-label', getI18nText('activityCarWash', lang)));
 
     const spongeButton = this.createToolButton(0, washSponge);
     const hoseButton = this.createToolButton(1, washHose);
@@ -476,6 +503,7 @@ class CarWashActivity implements Activity {
   }
 
   private loadVehicleTextures(vehicle: VehicleInfo): void {
+    this.layersReady = false;
     const cleanTexture = new Image();
     cleanTexture.src = vehicle.clean;
     const dirtyTexture = new Image();
@@ -526,7 +554,9 @@ class CarWashActivity implements Activity {
     button.type = 'button';
     button.className = 'kl-wash__tool';
     button.dataset.toolIndex = String(index);
-    button.setAttribute('aria-label', TOOL_LABELS[index]);
+    bindLanguage(button, this.context!.speech.getLanguage(), lang => {
+      button.setAttribute('aria-label', getI18nText(TOOL_LABELS[index], lang));
+    });
 
     const image = document.createElement('img');
     image.src = imageSource;
@@ -726,6 +756,18 @@ class CarWashActivity implements Activity {
 
   private drawWipe(point: Point): void {
     this.eraseAt(this.effectCanvas, point, 110);
+    // A short glint marks the actual towel path, clipped to the painted car.
+    const ctx = this.getContext(this.effectCanvas);
+    if (!ctx) return;
+    ctx.save();
+    ctx.fillStyle = '#ffffffdc';
+    ctx.beginPath();
+    ctx.moveTo(point.x - 42, point.y - 20);
+    ctx.quadraticCurveTo(point.x - 13, point.y - 55, point.x + 40, point.y - 52);
+    ctx.quadraticCurveTo(point.x - 16, point.y - 36, point.x - 42, point.y - 20);
+    ctx.fill();
+    ctx.restore();
+    this.clipCanvasToMask(this.effectCanvas);
   }
 
   private eraseAt(canvas: HTMLCanvasElement | null, point: Point, radius: number): void {
@@ -804,9 +846,25 @@ class CarWashActivity implements Activity {
     context.globalAlpha = 1;
     context.drawImage(this.cleanTexture, 0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
     context.globalCompositeOperation = 'source-in';
-    context.fillStyle = 'rgb(76 188 239 / 24%)';
+    context.fillStyle = 'rgb(66 179 242 / 38%)';
     context.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+    // Big beads disappear only under the towel. Keep them inside the bodywork.
     context.globalCompositeOperation = 'source-over';
+    for (const { x, y } of this.coveragePoints.filter((_, i) => i % 3 === 0)) {
+      context.fillStyle = '#36bdf3';
+      context.strokeStyle = '#ffffff';
+      context.lineWidth = 4;
+      context.beginPath();
+      context.moveTo(x, y - 30);
+      context.bezierCurveTo(x - 67, y + 49, x + 67, y + 49, x, y - 30);
+      context.fill();
+      context.stroke();
+      context.fillStyle = 'white';
+      context.beginPath();
+      context.arc(x - 7, y + 7, 7, 0, Math.PI * 2);
+      context.fill();
+    }
+    this.clipCanvasToMask(this.effectCanvas);
   }
 
   private completeWash(): void {
@@ -816,29 +874,19 @@ class CarWashActivity implements Activity {
     this.clearCanvas(this.dirtCanvas);
     this.clearCanvas(this.foamCanvas);
     this.clearCanvas(this.effectCanvas);
-    this.context.sfx.play('fanfare');
+    this.context.sfx.play('chime');
     this.context.speech.speak('clean');
     this.context.notifyTaskComplete();
 
     if (this.banner) {
       const currentLang = this.context.speech.getLanguage();
-      this.banner.textContent = `🎉 ${getI18nText('carWashClean', currentLang)}`;
+      setPrompt(this.banner, 'carWashClean', currentLang);
     }
 
     this.sparkleAtCar();
-
-    if (this.particles && this.wrapper) {
-      const rect = this.wrapper.getBoundingClientRect();
-      this.particles.emitCelebration(rect.width / 2, rect.height * 0.4);
-      this.particles.emitFlowers(rect.width / 2, rect.height * 0.4, 12);
-    }
+    if (this.wrapper) this.particles?.emitCelebration(this.wrapper.clientWidth / 2, this.wrapper.clientHeight * .42);
 
     this.carVisual.classList.add('car-jumping');
-
-    this.setTimer(() => {
-      this.context?.sfx.play('applause');
-      this.context?.speech.speak('wellDone');
-    }, 600);
 
     this.setTimer(() => {
       if (!this.carVisual) {
@@ -854,7 +902,7 @@ class CarWashActivity implements Activity {
           { transform: 'translateX(0)' },
           { transform: 'translateX(118vw)' },
         ],
-        { duration: 950, easing: 'cubic-bezier(0.45, 0, 0.55, 1)', fill: 'forwards' },
+        { duration: 540, easing: 'cubic-bezier(0.45, 0, 0.55, 1)', fill: 'forwards' },
       );
       this.trackAnimation(leaving);
 
@@ -877,7 +925,7 @@ class CarWashActivity implements Activity {
               { transform: 'translateX(12px)', offset: 0.85 },
               { transform: 'translateX(0)' },
             ],
-            { duration: 950, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' },
+            { duration: 540, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' },
           );
           this.trackAnimation(entering);
 
@@ -894,7 +942,7 @@ class CarWashActivity implements Activity {
         },
         { once: true },
       );
-    }, 1400);
+    }, 750);
   }
 
   private sparkleAtCar(): void {
@@ -904,12 +952,12 @@ class CarWashActivity implements Activity {
     this.particles.emitBubbles(
       bayRect.left - wrapperRect.left + bayRect.width / 2,
       bayRect.top - wrapperRect.top + bayRect.height / 2,
-      16,
+      5,
     );
     this.particles.emitSparkles(
       bayRect.left - wrapperRect.left + bayRect.width / 2,
       bayRect.top - wrapperRect.top + bayRect.height / 2,
-      16,
+      5,
       '#4fc3f7',
     );
   }
@@ -951,16 +999,14 @@ class CarWashActivity implements Activity {
     this.toolButtons.forEach((button, index) => {
       const active = index === this.step;
       button.classList.toggle('is-active', active);
+      button.classList.toggle('is-used', index < this.step);
       button.setAttribute('aria-pressed', String(active));
-      button.setAttribute('aria-disabled', String(!active));
     });
 
     if (this.banner && this.context) {
       const currentLang = this.context.speech.getLanguage();
-      const hintKeys: I18nKey[] = ['carWashHintSponge', 'carWashHintShower', 'carWashHintTowel'];
-      const currentHintKey = hintKeys[this.step] ?? 'carWashHintSponge';
-      const icons = ['🧼', '🚿', '✨'];
-      this.banner.textContent = `${icons[this.step] ?? '✨'} ${getI18nText(currentHintKey, currentLang)}`;
+      const currentHintKey = TOOL_LABELS[this.step];
+      setPrompt(this.banner, currentHintKey, currentLang);
     }
   }
 
@@ -970,11 +1016,11 @@ class CarWashActivity implements Activity {
 
     const animation = button.animate(
       [
-        { transform: 'scale(1.04)' },
-        { transform: 'scale(1.14)' },
-        { transform: 'scale(1.04)' },
+        { boxShadow: '0 0 0 5px #fff' },
+        { boxShadow: '0 0 0 10px #ffaf29, 0 0 0 17px #fff9cc', translate: '0 -7px' },
+        { boxShadow: '0 0 0 5px #fff' },
       ],
-      { duration: 360, easing: 'ease-out' },
+      { duration: 640, easing: 'ease-out' },
     );
     this.trackAnimation(animation);
     this.context?.speech.speak(TOOL_VOCAB[this.step]);

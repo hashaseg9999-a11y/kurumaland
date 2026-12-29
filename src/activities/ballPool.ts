@@ -1,6 +1,6 @@
 import menuIcon from '../assets/menu_ball-pool.svg';
 import type { Activity, ActivityContext } from '../core/activity';
-import { getI18nText } from '../core/i18n';
+import { setPrompt } from '../core/i18n';
 import { ParticleSystem } from '../core/particles';
 import type { VocabKey } from '../core/vocab';
 
@@ -110,7 +110,7 @@ class BallPoolActivity implements Activity {
     const hint = document.createElement('div');
     hint.className = 'ball-pool-activity__hint';
     const lang = context.speech.getLanguage();
-    hint.textContent = '⚽ ' + getI18nText('ballPoolHint', lang);
+    setPrompt(hint, 'ballPoolHint', lang);
 
     stage.append(hint);
     context.root.replaceChildren(style, stage);
@@ -227,7 +227,8 @@ class BallPoolActivity implements Activity {
       ball.vx *= maxThrowSpeed / speed;
       ball.vy *= maxThrowSpeed / speed;
     } else if (speed < 2.5) {
-      ball.vy = -3;
+      // A stationary tap gives a visible hop even without audio.
+      ball.vy = -Math.min(12, Math.sqrt(window.innerHeight * .14));
     }
     this.context?.speech.speak(this.tapVocab[this.tapCount % this.tapVocab.length]!);
     this.draggedBall = null;
@@ -246,10 +247,9 @@ class BallPoolActivity implements Activity {
     }, BONUS_DURATION_MS);
 
     this.context.notifyTaskComplete();
-    this.context.sfx.play('fanfare');
+    this.context.sfx.play('chime');
     this.context.speech.speak('great');
-    this.particles?.emitConfetti(x, y, 42);
-    this.particles?.emitStars(x, y, 10);
+    this.particles?.emitStars(x, y, 5);
     for (const b of this.balls) {
       if (b.dragged) continue;
       b.vx += (Math.random() - 0.5) * 12;

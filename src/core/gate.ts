@@ -210,7 +210,6 @@ export function mountParentalSettingsGate(
   const trigger = document.createElement('button');
   trigger.type = 'button';
   trigger.className = 'settings-gate';
-  trigger.setAttribute('aria-label', '保護者向け設定を開く（3秒長押し）');
   trigger.textContent = '⚙';
 
   const overlay = document.createElement('div');
@@ -308,6 +307,7 @@ export function mountParentalSettingsGate(
     }
 
     title.textContent = getI18nText('parentalSettingsTitle', lang);
+    trigger.setAttribute('aria-label', getI18nText('openSettings', lang));
     languageLabel.textContent = getI18nText('parentalLanguageLabel', lang);
     timerLabel.textContent = getI18nText('parentalTimerLabel', lang);
     testSpeechButton.textContent = getI18nText('parentalTestSpeech', lang);
@@ -366,6 +366,7 @@ export function mountParentalSettingsGate(
     settings.langMode = languageSelect.value;
     saveSettings(settings);
     onSettingsChange?.({ ...settings });
+    document.dispatchEvent(new Event('settingschanged'));
     updateSummary();
   };
 
@@ -380,6 +381,7 @@ export function mountParentalSettingsGate(
     settings.endTimerMinutes = choice.minutes;
     saveSettings(settings);
     onSettingsChange?.({ ...settings });
+    document.dispatchEvent(new Event('settingschanged'));
     updateSummary();
   };
 

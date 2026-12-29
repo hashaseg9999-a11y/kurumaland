@@ -5,7 +5,7 @@ import carRed from '../assets/car_red.svg';
 import garageBlue from '../assets/garage_blue.svg';
 import type { Activity } from './activity';
 import { installParentalGate } from './gate';
-import { getI18nText, type I18nKey } from './i18n';
+import { getI18nText, setPrompt, type I18nKey } from './i18n';
 import type { Settings } from './settings';
 import { attachParallax, createSceneStage, playSceneTransition } from './scene3d';
 import type { SfxService } from './sfx';
@@ -25,6 +25,32 @@ const ACTIVITY_I18N_KEYS: Readonly<Record<string, I18nKey>> = {
   'flower-garden': 'activityFlowerGarden',
   'three-world': 'activityThreeWorld',
 };
+
+// Browsers may suppress the click after a swipe. Use the original pointer
+// for taps, reject swipes and keep click activation for keyboards and AT.
+function onTap(button: HTMLButtonElement, activate: () => void): void {
+  let press: { id: number; x: number; y: number } | null = null;
+  const cancel = (): void => {
+    press = null;
+    button.classList.remove('is-pressed');
+  };
+  button.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    press = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    button.classList.add('is-pressed');
+  });
+  button.addEventListener('pointercancel', cancel);
+  button.addEventListener('pointerleave', cancel);
+  button.addEventListener('pointerup', event => {
+    if (!press || press.id !== event.pointerId) return;
+    const distance = Math.hypot(event.clientX - press.x, event.clientY - press.y);
+    cancel();
+    if (distance <= 28 && button.isConnected && !button.hidden) activate();
+  });
+  button.addEventListener('click', event => {
+    if (event.detail === 0 && button.isConnected && !button.hidden) activate();
+  });
+}
 
 interface ActivityRouterOptions {
   root: HTMLElement;
@@ -52,6 +78,12 @@ export class ActivityRouter {
   private activityEffectsCleanup: (() => void) | null = null;
   private endingGateCleanup: (() => void) | null = null;
   private ending = false;
+  private menuPage = 0;
+
+  refreshLanguage(): void {
+    if (this.currentActivity === null && !this.ending) this.showMenu();
+    this.root.querySelector('.home-button')?.setAttribute('aria-label', getI18nText('backToMenu', this.speech.getLanguage()));
+  }
 
   constructor(options: ActivityRouterOptions) {
     this.root = options.root;
@@ -85,21 +117,24 @@ export class ActivityRouter {
     const scene = createSceneStage('menu-scene');
     const stage = scene.stage;
     this.root.append(scene.root);
-    this.menuEffectsCleanup = attachParallax(scene.root, {
-      maxTilt: 1,
-      strength: 10,
-    });
+    const stopTransition = playSceneTransition(stage, 'enter');
+    this.menuEffectsCleanup = stopTransition;
 
-    playSceneTransition(stage, 'enter');
-
-    // Header Title
     const currentLang: Lang = this.speech.getLanguage();
     const title = document.createElement('h1');
     title.className = 'menu-title';
-    title.textContent = getI18nText('appTitle', currentLang);
+    const name = getI18nText('appTitle', currentLang);
+    title.setAttribute('aria-label', name);
+    // Keep Thai vowel marks and consonants in one shaping run.
+    for (const part of currentLang === 'th' ? [name] : Array.from(name)) {
+      const letter = document.createElement('span');
+      letter.textContent = part;
+      title.append(letter);
+    }
     stage.append(title);
 
-    // Main 3D Card Grid
+    const perPage = 6;
+    const pageCount = Math.ceil(this.activities.length / perPage);
     const menu = document.createElement('nav');
     menu.className = 'menu-grid';
     menu.setAttribute('aria-label', getI18nText('chooseActivity', currentLang));
@@ -112,40 +147,14 @@ export class ActivityRouter {
       button.type = 'button';
       button.className = `menu-button menu-button--${activity.id}`;
       button.setAttribute('aria-label', label);
-      // Stagger entrance: each card arrives slightly later than the previous.
-      button.style.animationDelay = `${menu.children.length * 60}ms`;
-
-      const iconWrap = document.createElement('div');
-      iconWrap.className = 'menu-button__icon-wrap';
-
       const image = document.createElement('img');
       image.src = activity.menuIcon;
       image.alt = '';
       image.draggable = false;
-      iconWrap.append(image);
+      button.append(image);
 
-      const badge = document.createElement('span');
-      badge.className = 'menu-button__badge';
-      badge.textContent = label;
-
-      button.append(iconWrap, badge);
-
-      // iOS: :active can be unreliable with touch-action:none. Use pointerdown.
-      const pressStart = (): void => {
-        button.classList.add('is-pressed');
-      };
-      const pressEnd = (): void => {
-        button.classList.remove('is-pressed');
-      };
-      button.addEventListener('pointerdown', () => {
-        pressStart();
+      onTap(button, () => {
         this.sfx.play('pop');
-      });
-      button.addEventListener('pointerup', pressEnd);
-      button.addEventListener('pointercancel', pressEnd);
-      button.addEventListener('pointerleave', pressEnd);
-
-      button.addEventListener('click', () => {
         this.openActivity(activity);
       });
 
@@ -153,6 +162,58 @@ export class ActivityRouter {
     }
 
     stage.append(menu);
+    if (pageCount > 1) {
+      const turn = document.createElement('button');
+      turn.type = 'button';
+      turn.className = 'menu-turn';
+      const dots = document.createElement('div');
+      dots.className = 'menu-position';
+      dots.setAttribute('aria-hidden', 'true');
+      for (let i = 0; i < pageCount; i++) dots.append(document.createElement('span'));
+      // Keep all twelve choices in sight on tablets. Page only on compact displays.
+      const overview = window.matchMedia('(min-width: 900px) and (min-height: 600px) and (orientation: landscape)');
+      const renderPage = (): void => {
+        menu.classList.toggle('overview', overview.matches);
+        turn.hidden = dots.hidden = overview.matches;
+        const last = this.menuPage === pageCount - 1;
+        turn.classList.toggle('is-back', last);
+        turn.setAttribute('aria-label', getI18nText(last ? 'firstPage' : 'moreGames', currentLang));
+        Array.from(menu.children).forEach((node, i) => {
+          (node as HTMLElement).hidden = !overview.matches && Math.floor(i / perPage) !== this.menuPage;
+        });
+        Array.from(dots.children).forEach((node, i) => node.classList.toggle('current', i === this.menuPage));
+      };
+      const changePage = (page: number): void => {
+        if (overview.matches || page < 0 || page >= pageCount) return;
+        this.sfx.play('pop');
+        this.menuPage = page;
+        renderPage();
+      };
+      onTap(turn, () => changePage((this.menuPage + 1) % pageCount));
+      // A swipe across a picture must not also open the picture under the finger.
+      let swipe: { id: number; x: number; y: number } | null = null;
+      menu.addEventListener('pointerdown', event => {
+        if (!event.isPrimary || event.button !== 0) return;
+        swipe = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      });
+      menu.addEventListener('pointercancel', () => { swipe = null; });
+      menu.addEventListener('pointerup', event => {
+        if (swipe?.id !== event.pointerId) return;
+        const dx = event.clientX - swipe.x;
+        const dy = event.clientY - swipe.y;
+        swipe = null;
+        if (Math.abs(dx) > Math.max(55, Math.abs(dy) * 1.3)) {
+          changePage(this.menuPage - Math.sign(dx));
+        }
+      });
+      overview.addEventListener('change', renderPage);
+      this.menuEffectsCleanup = () => {
+        stopTransition();
+        overview.removeEventListener('change', renderPage);
+      };
+      stage.append(turn, dots);
+      renderPage();
+    }
     this.transitioning = false;
   };
 
@@ -181,7 +242,7 @@ export class ActivityRouter {
     const screen = document.createElement('section');
     const currentLang: Lang = this.speech.getLanguage();
     screen.className = 'ending-screen';
-    screen.setAttribute('aria-label', 'おしまい。車たちはおやすみしています');
+    screen.setAttribute('aria-labelledby', 'ending-title');
 
     const background = document.createElement('img');
     background.className = 'ending-background';
@@ -225,13 +286,14 @@ export class ActivityRouter {
 
     const endingTitle = document.createElement('h1');
     endingTitle.setAttribute('aria-live', 'polite');
-    endingTitle.textContent = getI18nText('endingMessage', currentLang);
+    endingTitle.id = 'ending-title';
+    setPrompt(endingTitle, 'endingMessage', currentLang);
     screen.append(endingTitle);
 
     const playAgainButton = document.createElement('button');
     playAgainButton.type = 'button';
     playAgainButton.className = 'ending-play-again';
-    playAgainButton.textContent = getI18nText('playAgain', currentLang);
+    setPrompt(playAgainButton, 'playAgain', currentLang);
     // 終了画面からの再開は保護者ゲート(3秒長押し)必須とし、直接showMenuしない。
     // タイマー再設定は onEndingResume 側(main.tsのendSession.configure)が担う。
     this.clearEndingGate();
@@ -271,17 +333,10 @@ export class ActivityRouter {
     const homeButton = document.createElement('button');
     homeButton.type = 'button';
     homeButton.className = 'home-button';
-    homeButton.setAttribute('aria-label', 'ホームにもどる');
-    homeButton.textContent = '🏠';
+    homeButton.setAttribute('aria-label', getI18nText('backToMenu', currentLang));
 
-    homeButton.addEventListener('pointerdown', () => {
+    onTap(homeButton, () => {
       this.sfx.play('pop');
-      homeButton.classList.add('is-pressed');
-    });
-    homeButton.addEventListener('pointerup', () => homeButton.classList.remove('is-pressed'));
-    homeButton.addEventListener('pointercancel', () => homeButton.classList.remove('is-pressed'));
-
-    homeButton.addEventListener('click', () => {
       this.showMenu();
     });
 

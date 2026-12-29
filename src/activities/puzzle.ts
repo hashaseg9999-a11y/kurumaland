@@ -5,7 +5,7 @@ import carRed from '../assets/car_red.svg';
 import carYellow from '../assets/car_yellow.svg';
 import menuIcon from '../assets/menu_puzzle.svg';
 import type { Activity, ActivityContext } from '../core/activity';
-import { getI18nText } from '../core/i18n';
+import { setPrompt, bindLanguage, getI18nText } from '../core/i18n';
 import { ParticleSystem } from '../core/particles';
 import type { VocabKey } from '../core/vocab';
 
@@ -94,21 +94,38 @@ class PuzzleActivity implements Activity {
   private roundGeneration = 0;
   private completing = false;
 
+  private picked: PuzzlePiece | null = null;
+
+  private select(piece: PuzzlePiece | null): void {
+    this.picked?.element.classList.remove('is-picked');
+    this.picked = piece;
+    piece?.element.classList.add('is-picked');
+  }
+
   private readonly handlePointerDown = (event: PointerEvent): void => {
-    if (
-      this.completing ||
-      this.activePointerId !== null ||
-      event.button !== 0 ||
-      !(event.target instanceof HTMLCanvasElement)
-    ) {
-      return;
+    if (this.completing || this.activePointerId !== null || event.button !== 0) return;
+    if (this.picked && this.board && this.targetRect) {
+      const rect = this.board.getBoundingClientRect();
+      const piece = this.picked;
+      const x = event.clientX - rect.left;
+      const y = event.clientY - rect.top;
+      if (x >= piece.targetX && x <= piece.targetX + piece.width &&
+          y >= piece.targetY && y <= piece.targetY + piece.height) {
+        event.preventDefault();
+        this.select(null);
+        piece.motion?.cancel();
+        this.snapPiece(piece, piece.startX, piece.startY);
+        return;
+      }
     }
+    if (!(event.target instanceof HTMLCanvasElement)) return;
 
     const pieceIndex = Number(event.target.dataset.pieceIndex);
     const piece = this.pieces[pieceIndex];
     if (!Number.isInteger(pieceIndex) || !piece || piece.placed) return;
 
     event.preventDefault();
+    this.select(piece);
     piece.motion?.cancel();
     piece.motion = null;
     const bounds = piece.element.getBoundingClientRect();
@@ -147,7 +164,7 @@ class PuzzleActivity implements Activity {
 
   private readonly handlePointerEnd = (event: PointerEvent): void => {
     if (event.pointerId !== this.activePointerId) return;
-    this.finishDrag(event.pointerId);
+    this.finishDrag(event.pointerId, event.type === 'pointercancel');
   };
 
   mount(context: ActivityContext): void {
@@ -242,6 +259,10 @@ class PuzzleActivity implements Activity {
         transition: transform 180ms ease, box-shadow 180ms ease;
       }
 
+      .kl-puzzle__piece.is-picked {
+        border-color: #ffbd39;
+        box-shadow: 0 0 0 5px #fff8d2;
+      }
       .kl-puzzle__piece.is-placed {
         z-index: 5;
         border-color: transparent;
@@ -270,12 +291,12 @@ class PuzzleActivity implements Activity {
     const currentLang = context.speech.getLanguage();
     const banner = document.createElement('div');
     banner.className = 'kl-puzzle__banner';
-    banner.textContent = `🧩 ${getI18nText('puzzleHint', currentLang)}`;
+    setPrompt(banner, 'puzzleHint', currentLang);
     this.banner = banner;
 
     const board = document.createElement('div');
     board.className = 'kl-puzzle__board';
-    board.setAttribute('aria-label', '車の絵を組み立てるパズル');
+    bindLanguage(board, currentLang, lang => board.setAttribute('aria-label', getI18nText('activityPuzzle', lang)));
 
     wrapper.append(style, banner, board);
     context.root.replaceChildren(wrapper);
@@ -290,6 +311,22 @@ class PuzzleActivity implements Activity {
     board.addEventListener('pointercancel', this.handlePointerEnd, listenerOptions);
 
     this.startRound();
+    window.addEventListener('resize', () => {
+      if (this.completing || !this.loadingImage?.naturalWidth || !this.board || !this.pieces.length) return;
+      this.releaseCurrentPointer();
+      this.select(null);
+      const placed = this.pieces.map(piece => piece.placed);
+      this.pieces = [];
+      this.board.replaceChildren();
+      this.buildPuzzle(this.loadingImage);
+      this.pieces.forEach((piece, index) => {
+        if (!placed[index]) return;
+        piece.placed = true;
+        piece.element.classList.add('is-placed');
+        piece.element.style.left = `${piece.targetX}px`;
+        piece.element.style.top = `${piece.targetY}px`;
+      });
+    }, listenerOptions);
   }
 
   unmount(): void {
@@ -327,6 +364,7 @@ class PuzzleActivity implements Activity {
     this.targetFrame = null;
     this.completionLayer = null;
     this.loadingImage = null;
+    this.select(null);
     this.pieces = [];
     this.targetRect = null;
     this.activePointerId = null;
@@ -342,6 +380,7 @@ class PuzzleActivity implements Activity {
     }
     this.animations.clear();
     this.releaseCurrentPointer();
+    this.select(null);
     this.pieces = [];
     this.targetRect = null;
     this.targetFrame = null;
@@ -358,7 +397,7 @@ class PuzzleActivity implements Activity {
 
     if (this.banner && this.context) {
       const currentLang = this.context.speech.getLanguage();
-      this.banner.textContent = `🧩 ${getI18nText('puzzleBuild', currentLang)}`;
+      setPrompt(this.banner, 'puzzleBuild', currentLang);
     }
 
     const generation = ++this.roundGeneration;
@@ -393,16 +432,14 @@ class PuzzleActivity implements Activity {
     const boardWidth = this.board.clientWidth;
     const boardHeight = this.board.clientHeight;
     const imageRatio = image.naturalHeight / image.naturalWidth;
-    const widthFromHeight = (boardHeight - 185) / imageRatio;
-    const targetWidth = Math.max(
-      320,
-      Math.min(boardWidth * 0.38, 520, widthFromHeight),
-    );
+    const widthFromHeight = (boardHeight - 123) / imageRatio;
+    const maxWidth = this.difficulty === 3 ? (boardWidth - 90) * 3 / 7 : (boardWidth - 64) / 2;
+    const targetWidth = Math.min(maxWidth, Math.max(240, Math.min(boardWidth * .41, 520, widthFromHeight)));
     const targetHeight = targetWidth * imageRatio;
     const targetLeft = (boardWidth - targetWidth) / 2;
     const targetTop = clamp(
       (boardHeight - targetHeight) / 2 + 22,
-      124,
+      90,
       boardHeight - targetHeight - 24,
     );
     const targetRect: TargetRect = {
@@ -417,12 +454,18 @@ class PuzzleActivity implements Activity {
     target.className = 'kl-puzzle__target';
     this.setRect(target, targetRect);
 
+    // Rasterize the vector artwork at play size before cropping. Using its
+    // intrinsic dimensions makes the assembled car blurry on a tablet.
+    const surface = document.createElement('canvas');
+    surface.width = Math.round(targetWidth * 2);
+    surface.height = Math.round(targetHeight * 2);
+    surface.getContext('2d')?.drawImage(image, 0, 0, surface.width, surface.height);
     const guide = document.createElement('canvas');
     guide.className = 'kl-puzzle__guide';
-    guide.width = image.naturalWidth;
-    guide.height = image.naturalHeight;
+    guide.width = surface.width;
+    guide.height = surface.height;
     guide.setAttribute('aria-hidden', 'true');
-    guide.getContext('2d')?.drawImage(image, 0, 0);
+    guide.getContext('2d')?.drawImage(surface, 0, 0);
     target.append(guide);
 
     const completion = document.createElement('div');
@@ -431,10 +474,10 @@ class PuzzleActivity implements Activity {
 
     const completeCar = document.createElement('canvas');
     completeCar.className = 'kl-puzzle__complete-car';
-    completeCar.width = image.naturalWidth;
-    completeCar.height = image.naturalHeight;
+    completeCar.width = surface.width;
+    completeCar.height = surface.height;
     completeCar.setAttribute('aria-hidden', 'true');
-    completeCar.getContext('2d')?.drawImage(image, 0, 0);
+    completeCar.getContext('2d')?.drawImage(surface, 0, 0);
 
     completion.append(completeCar);
     this.board.append(target, completion);
@@ -459,13 +502,13 @@ class PuzzleActivity implements Activity {
     let pieceIndex = 0;
     for (let row = 0; row < rows; row += 1) {
       for (let column = 0; column < columns; column += 1) {
-        const sourceLeft = Math.round((image.naturalWidth * column) / columns);
+        const sourceLeft = Math.round((surface.width * column) / columns);
         const sourceRight = Math.round(
-          (image.naturalWidth * (column + 1)) / columns,
+          (surface.width * (column + 1)) / columns,
         );
-        const sourceTop = Math.round((image.naturalHeight * row) / rows);
+        const sourceTop = Math.round((surface.height * row) / rows);
         const sourceBottom = Math.round(
-          (image.naturalHeight * (row + 1)) / rows,
+          (surface.height * (row + 1)) / rows,
         );
         const sourceWidth = sourceRight - sourceLeft;
         const sourceHeight = sourceBottom - sourceTop;
@@ -477,13 +520,15 @@ class PuzzleActivity implements Activity {
         canvas.height = sourceHeight;
         canvas.dataset.pieceIndex = String(pieceIndex);
         canvas.setAttribute('role', 'img');
-        canvas.setAttribute('aria-label', `車のパズルのピース ${pieceIndex + 1}`);
+        bindLanguage(canvas, this.context!.speech.getLanguage(), lang => {
+          canvas.setAttribute('aria-label', getI18nText('activityPuzzle', lang) + ' ' + (Number(canvas.dataset.pieceIndex) + 1));
+        });
         canvas.style.left = `${slot.x}px`;
         canvas.style.top = `${slot.y}px`;
         canvas.style.width = `${pieceWidth}px`;
         canvas.style.height = `${pieceHeight}px`;
         canvas.getContext('2d')?.drawImage(
-          image,
+          surface,
           sourceLeft,
           sourceTop,
           sourceWidth,
@@ -520,7 +565,7 @@ class PuzzleActivity implements Activity {
     pieceHeight: number,
   ): Point[] {
     const margin = 18;
-    const minimumTop = 118;
+    const minimumTop = Math.max(92, Math.min(110, boardHeight - 2 * pieceHeight - 42));
     const maximumTop = boardHeight - pieceHeight - margin;
     const targetRight = target.x + target.width;
     const leftCenter = (target.x - pieceWidth) / 2;
@@ -576,7 +621,7 @@ class PuzzleActivity implements Activity {
     ];
   }
 
-  private finishDrag(pointerId: number): void {
+  private finishDrag(pointerId: number, cancelled: boolean): void {
     const pieceIndex = this.activePieceIndex;
     const piece = pieceIndex === null ? undefined : this.pieces[pieceIndex];
     this.releaseActivePointer(pointerId);
@@ -592,7 +637,9 @@ class PuzzleActivity implements Activity {
       Math.abs(pieceCenterX - targetCenterX) <= piece.width * 0.75 &&
       Math.abs(pieceCenterY - targetCenterY) <= piece.height * 0.75;
 
-    if (inSnapArea) {
+    if (cancelled) this.select(null);
+    if (!cancelled && inSnapArea) {
+      this.select(null);
       this.snapPiece(piece, currentX, currentY);
     } else {
       this.returnPiece(piece, currentX, currentY);
@@ -649,22 +696,16 @@ class PuzzleActivity implements Activity {
     }
     this.completionLayer.classList.add('is-visible');
 
-    this.context.sfx.play('fanfare');
+    this.context.sfx.play('chime');
     this.context.speech.speak('completePuzzle');
     this.context.notifyTaskComplete();
 
     if (this.banner) {
       const currentLang = this.context.speech.getLanguage();
-      this.banner.textContent = `🎉 ${getI18nText('puzzleComplete', currentLang)}`;
+      setPrompt(this.banner, 'puzzleComplete', currentLang);
     }
 
     this.starsAtTarget();
-    if (this.particles && this.wrapper) {
-      const rect = this.wrapper.getBoundingClientRect();
-      this.particles.emitCelebration(rect.width / 2, rect.height / 2);
-      this.particles.emitFlowers(rect.width / 2, rect.height / 2, 12);
-    }
-
     this.completionsAtDifficulty += 1;
     if (this.difficulty === 2 && this.completionsAtDifficulty >= 3) {
       this.difficulty = 3;
@@ -723,7 +764,7 @@ class PuzzleActivity implements Activity {
     this.particles.emitStars(
       offsetLeft + this.targetRect.width / 2,
       offsetTop + this.targetRect.height / 2,
-      18,
+      7,
       ['#ffd740', '#ff5252', '#448aff', '#69f0ae', '#ab47bc'],
     );
   }

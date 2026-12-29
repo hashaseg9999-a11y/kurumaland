@@ -242,6 +242,8 @@ test('timer options update in place through Japanese, English and Thai and persi
   const unmount = mountParentalSettingsGate({
     root: rootElement, settings, speech: { getLanguage: () => settings.langMode },
   });
+  let updates = 0;
+  document.addEventListener('settingschanged', () => { updates++; });
   const language = find(rootElement, 'settings-language-mode');
   const timer = find(rootElement, 'settings-end-timer');
   timer.value = '5';
@@ -263,6 +265,7 @@ test('timer options update in place through Japanese, English and Thai and persi
     assert.equal(settings.endTimerMinutes, minutes);
     assert.equal(loadSettings().endTimerMinutes, minutes);
   }
+  assert.equal(updates, 9);
   unmount();
 });
 
@@ -325,4 +328,43 @@ test('car wash fits above the tray on short-wide screens and preserves 4:3 geome
       assert.equal(bayWidth, 655.36);
     }
   }
+});
+
+test('rapid light taps leave the active utterance intact and allow a language change', async (t) => {
+  const fixture = speechFixture(t, 'ja');
+  const { createSpeechService } = await load('src/core/speech.ts');
+  const speech = createSpeechService(fixture.settings);
+  speech.unlock();
+  let now = 0;
+  t.mock.method(Date, 'now', () => now);
+  const spoken = [];
+  let cancels = 0;
+  fixture.synthesis.cancel = () => { cancels++; };
+  fixture.synthesis.speak = (utterance) => { spoken.push(utterance.lang); };
+  fixture.synthesis.speaking = true;
+  for (let i = 0; i < 10; i++) {
+    speech.speak(i % 2 === 0 ? 'siren' : 'hornSound');
+    now += 200;
+  }
+  assert.equal(cancels, 1);
+  assert.deepEqual(spoken, ['ja-JP']);
+  fixture.settings.langMode = 'en';
+  speech.speak('siren');
+  assert.deepEqual(spoken, ['ja-JP', 'en-US']);
+  fixture.synthesis.speaking = false;
+  now += 500;
+  speech.speak('policeSound');
+  assert.equal(spoken.length, 3);
+});
+
+test('live prompts retain their current step when the language changes', async () => {
+  const { getI18nText, setPrompt, refreshText } = await load('src/core/i18n.ts');
+  const element = { textContent: '' };
+  const root = { querySelectorAll: () => [element] };
+  setPrompt(element, 'carWashHintSponge', 'ja');
+  setPrompt(element, 'carWashHintTowel', 'ja');
+  refreshText(root, 'th');
+  assert.equal(element.textContent, getI18nText('carWashHintTowel', 'th'));
+  refreshText(root, 'en');
+  assert.equal(element.textContent, getI18nText('carWashHintTowel', 'en'));
 });

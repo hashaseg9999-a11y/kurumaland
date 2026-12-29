@@ -1,6 +1,6 @@
 import menuIcon from '../assets/menu_bubble-pop.svg';
 import type { Activity, ActivityContext } from '../core/activity';
-import { getI18nText } from '../core/i18n';
+import { setPrompt } from '../core/i18n';
 import { ParticleSystem } from '../core/particles';
 import type { VocabKey } from '../core/vocab';
 
@@ -68,6 +68,8 @@ class BubblePopActivity implements Activity {
       }
       .bubble-pop-activity__bubble {
         position: absolute;
+        top: 0;
+        left: 0;
         border-radius: 50%;
         cursor: pointer;
         will-change: transform;
@@ -81,7 +83,7 @@ class BubblePopActivity implements Activity {
 
     const hint = document.createElement('div');
     hint.className = 'bubble-pop-activity__hint';
-    hint.textContent = '🫧 ' + getI18nText('bubblePopHint', context.speech.getLanguage());
+    setPrompt(hint, 'bubblePopHint', context.speech.getLanguage());
 
     stage.append(hint);
     context.root.replaceChildren(style, stage);
@@ -91,10 +93,9 @@ class BubblePopActivity implements Activity {
     context.speech.speak('bubblePop');
     stage.addEventListener('pointerdown', (e) => this.handleTap(e), { signal: this.listeners.signal });
 
-    // Spawn initial bubbles
-    for (let i = 0; i < 6; i++) {
-      window.setTimeout(() => this.spawnBubble(), i * 200);
-    }
+    this.tapCount = 0;
+    // Start with three reachable targets, even if the child doesn't wait.
+    for (let i = 0; i < 3; i++) this.spawnBubble(i);
 
     // Periodic spawning
     const scheduleSpawn = (): void => {
@@ -109,7 +110,7 @@ class BubblePopActivity implements Activity {
     this.loop(this.lastTime);
   }
 
-  private spawnBubble(): void {
+  private spawnBubble(initial?: number): void {
     if (!this.stage || !this.context) return;
     const el = document.createElement('div');
     el.className = 'bubble-pop-activity__bubble';
@@ -130,8 +131,9 @@ class BubblePopActivity implements Activity {
 
     this.bubbles.push({
       el,
-      x: Math.random() * (window.innerWidth - size),
-      y: window.innerHeight + size,
+      x: initial === undefined ? size / 2 + 14 + Math.random() * (window.innerWidth - size - 28)
+        : window.innerWidth * (.23 + initial * .27),
+      y: initial === undefined ? window.innerHeight + size / 2 : window.innerHeight * (initial === 1 ? .49 : .71),
       vy: -(0.4 + Math.random() * 0.7),
       wobblePhase: Math.random() * Math.PI * 2,
       size,
@@ -147,7 +149,7 @@ class BubblePopActivity implements Activity {
     for (let i = this.bubbles.length - 1; i >= 0; i--) {
       const b = this.bubbles[i]!;
       if (b.popped) continue;
-      const dx = event.clientX - b.x;
+      const dx = event.clientX - (b.x + Math.sin(b.wobblePhase) * 14);
       const dy = event.clientY - b.y;
       if (Math.hypot(dx, dy) < Math.max(b.size / 2, 40)) {
         b.popped = true;
@@ -156,7 +158,7 @@ class BubblePopActivity implements Activity {
         b.el.style.transition = 'transform 180ms ease-out, opacity 180ms ease-out';
         b.el.style.transform += ' scale(1.35)';
         b.el.style.opacity = '0';
-        window.setTimeout(() => b.el.remove(), 200);
+        b.el.addEventListener('transitionend', () => b.el.remove(), { once: true });
 
         this.context.sfx.play('bubble');
         this.particles?.emitBubbles(b.x, b.y, 7);
@@ -172,6 +174,7 @@ class BubblePopActivity implements Activity {
       this.context.notifyTaskComplete();
       // Remove popped from array
       this.bubbles = this.bubbles.filter((b) => !b.popped);
+      if (this.bubbles.length === 0) this.spawnBubble(this.tapCount % 3);
     }
   }
 

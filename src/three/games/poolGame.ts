@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { pickToy } from '../pickToy';
 import { type GameContext, type GameModule } from '../contracts';
 import { removeAndDispose } from '../objectCleanup';
 import { releaseGameBase } from '../gameLifecycle';
@@ -32,15 +33,13 @@ export class PoolGame implements GameModule {
   private dragCleanup: (() => void) | null = null;
   private dragDistance = 0;
   private bonusUntil = 0;
-  private nextBonusPulseAt = 0;
-  private bonusTimeout?: number;
   private boundary?: THREE.Group;
   private particles: ReturnType<typeof createParticleBurst> | null = null;
   private cameraPulse: ReturnType<typeof createCameraMicroPulse> | null = null;
 
   mount(context: GameContext): void {
     this.context = context;
-    this.hud = createGameHud(context, 'ぼーるぷーる');
+    this.hud = createGameHud(context);
     this.hud.setProgress(0, 0);
     context.world.setCameraPreset('pool');
     this.particles = createParticleBurst(context.world);
@@ -56,7 +55,7 @@ export class PoolGame implements GameModule {
   unmount(): void {
     this.dragCleanup?.();
     releaseGameBase(this.cleanup, this.hud, this.particles, this.cameraPulse);
-    if (this.bonusTimeout) window.clearTimeout(this.bonusTimeout);
+    this.bonusUntil = 0;
     this.particles = null;
     this.cameraPulse = null;
     if (this.boundary) removeAndDispose(this.boundary);
@@ -158,9 +157,8 @@ export class PoolGame implements GameModule {
 
   private startDrag(event: PointerEvent, raycaster: THREE.Raycaster): void {
     if (!this.context || this.pointerId !== null) return;
-    const hit = raycaster.intersectObjects(this.balls.map((ball) => ball.mesh), false)[0];
-    const found = hit ? this.balls.find((ball) => ball.mesh === hit.object) : undefined;
-    if (!found || !hit) return;
+    const found = pickToy(this.context.world, event, raycaster, this.balls, (ball) => ball.mesh);
+    if (!found) return;
     this.dragged = found;
     this.pointerId = event.pointerId;
     found.dragging = true;
@@ -189,13 +187,21 @@ export class PoolGame implements GameModule {
       this.dragDistance += moved;
       ball.velocity.copy(ball.mesh.position).sub(before).divideScalar(elapsed);
       previousTime = now;
-      if (this.dragDistance >= BONUS_DISTANCE && Date.now() >= this.bonusUntil) this.triggerBonus();
     };
     const release = (event: PointerEvent): void => {
       if (event.pointerId !== this.pointerId) return;
       const ball = this.dragged;
       if (!ball) return;
       ball.dragging = false;
+      if (event.type !== 'pointerup') {
+        ball.velocity.set(0, 0, 0);
+      } else if (this.dragDistance < 0.45) {
+        ball.velocity.set(0, 6.8, 0);
+        this.context?.complete();
+      } else if (this.dragDistance >= BONUS_DISTANCE && Date.now() >= this.bonusUntil) {
+        this.triggerBonus(ball);
+      }
+      ball.lastEvent = undefined;
       const maxSpeed = 15;
       if (ball.velocity.length() > maxSpeed) ball.velocity.setLength(maxSpeed);
       this.dragged = null;
@@ -240,33 +246,26 @@ export class PoolGame implements GameModule {
     );
   }
 
-  private triggerBonus(): void {
+  private triggerBonus(draggedBall: Ball3D): void {
     if (!this.context) return;
     this.dragDistance = 0;
     this.bonusUntil = Date.now() + BONUS_DURATION_MS;
-    this.nextBonusPulseAt = performance.now() + 320;
-    if (this.bonusTimeout) window.clearTimeout(this.bonusTimeout);
-    this.bonusTimeout = window.setTimeout(() => { this.bonusUntil = 0; }, BONUS_DURATION_MS);
     this.context.sfx('chime');
     this.context.speak('やったー！ ボーナス！');
     this.context.complete();
-    const draggedBall = this.balls.find((ball) => ball.dragging);
-    if (draggedBall) {
-      this.particles?.burst(
-        { x: draggedBall.mesh.position.x, y: draggedBall.mesh.position.y + 0.4, z: draggedBall.mesh.position.z },
-        { count: 18 },
-      );
-    }
+    this.particles?.burst(
+      { x: draggedBall.mesh.position.x, y: draggedBall.mesh.position.y + 0.4, z: draggedBall.mesh.position.z },
+      { count: 5 },
+    );
     this.cameraPulse?.trigger();
     for (const ball of this.balls) {
-      if (ball.dragging) continue;
+      if (ball === draggedBall) continue;
       ball.velocity.x += (Math.random() - 0.5) * 7;
-      ball.velocity.y = 8 + Math.random() * 6;
+      ball.velocity.y = 5 + Math.random() * 2;
     }
   }
 
   private update(delta: number): void {
-    const time = performance.now();
     this.particles?.update(delta);
     this.cameraPulse?.update(delta);
     for (const ball of this.balls) {
@@ -292,14 +291,6 @@ export class PoolGame implements GameModule {
         }
         if (ball.mesh.position.z > POOL_MAX_Z) { ball.mesh.position.z = POOL_MAX_Z; ball.velocity.z *= -0.72; }
         if (ball.mesh.position.z < POOL_MIN_Z) { ball.mesh.position.z = POOL_MIN_Z; ball.velocity.z *= -0.72; }
-      }
-    }
-    if (Date.now() < this.bonusUntil && time >= this.nextBonusPulseAt) {
-      this.nextBonusPulseAt = time + 340;
-      for (const ball of this.balls) {
-        if (ball.dragging || Math.random() < 0.25) continue;
-        ball.velocity.y = 7 + Math.random() * 5;
-        ball.velocity.x += (Math.random() - 0.5) * 3;
       }
     }
 

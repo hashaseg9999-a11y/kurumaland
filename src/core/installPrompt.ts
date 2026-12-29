@@ -1,4 +1,4 @@
-import { getI18nText } from './i18n';
+import { bindLanguage, getI18nText } from './i18n';
 import type { Lang } from './speech';
 
 const DISMISS_KEY = 'shunichiland:install-banner-dismissed';
@@ -49,13 +49,11 @@ export function mountInstallPrompt(root: HTMLElement, lang: Lang): void {
   const message = document.createElement('p');
   message.className = 'install-banner-message';
 
-  const updateMessage = (): void => {
+  const updateMessage = (lang: Lang): void => {
     message.textContent = isIOS()
       ? getI18nText('installBannerIos', lang)
       : getI18nText('installBannerGeneric', lang);
   };
-
-  updateMessage();
 
   const installButton = document.createElement('button');
   installButton.type = 'button';
@@ -96,5 +94,11 @@ export function mountInstallPrompt(root: HTMLElement, lang: Lang): void {
 
   installButton.hidden = true;
   banner.append(icon, message, installButton, closeButton);
+  bindLanguage(banner, lang, next => {
+    updateMessage(next);
+    banner.setAttribute('aria-label', getI18nText('installBannerLabel', next));
+    installButton.textContent = getI18nText('installBannerInstall', next);
+    closeButton.setAttribute('aria-label', getI18nText('installBannerClose', next));
+  });
   root.append(banner);
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { pickToy } from '../pickToy';
 import { createCar } from '../cars';
 import { type GameContext, type GameModule } from '../contracts';
 import { removeAndDispose } from '../objectCleanup';
@@ -8,15 +9,20 @@ import { createCameraMicroPulse, createGameHud, createParticleBurst } from '../g
 type TrainColor = 'red' | 'blue' | 'green';
 const COLORS: readonly TrainColor[] = ['red', 'blue', 'green'];
 const LABELS: Record<TrainColor, string> = { red: 'あかい くるま', blue: 'あおい くるま', green: 'みどりの くるま' };
-const COUPLING_SPACING = 2.55;
+const COUPLING_SPACING = 2.95;
 const LOCOMOTIVE_Z = -4.5;
+
+function parkBesideTrack(group: THREE.Group, color: TrainColor): void {
+  const x = color === 'red' ? -5.4 : color === 'blue' ? 5.2 : -2.75;
+  group.position.set(x, 0, color === 'green' ? 4.8 : 3.4);
+  group.rotation.y = 0;
+}
 
 interface TrainCar {
   group: THREE.Group;
   color: TrainColor;
   dragging: boolean;
   attached?: boolean;
-  rejectUntil?: number;
   bounceUntil?: number;
   lastEvent?: PointerEvent;
 }
@@ -31,24 +37,19 @@ export class LineUpGame implements GameModule {
   private moveAttached = false;
   private dragCleanup: (() => void) | null = null;
   private trainRunning = false;
-  private trainDistance = 0;
+  private departureAt = 0;
   private resetTimer?: number;
   private locomotive?: THREE.Group;
   private guideGroup?: THREE.Group;
   private couplingRing?: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
-  private guideArrow?: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
-  private sparkleGroup?: THREE.Group;
-  private sparkles: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[] = [];
-  private sparkleUntil = 0;
-  private guideBaseX = 0.15;
+  private guideArrow?: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
   private trackGroup?: THREE.Group;
   private particles: ReturnType<typeof createParticleBurst> | null = null;
   private cameraPulse: ReturnType<typeof createCameraMicroPulse> | null = null;
-  private shakeUntil = 0;
 
   mount(context: GameContext): void {
     this.context = context;
-    this.hud = createGameHud(context, 'ならべて れっしゃ');
+    this.hud = createGameHud(context);
     this.hud.setProgress(0, 3);
     context.world.setCameraPreset('train');
     this.particles = createParticleBurst(context.world);
@@ -66,11 +67,8 @@ export class LineUpGame implements GameModule {
   unmount(): void {
     this.dragCleanup?.();
     this.trainRunning = false;
-    this.trainDistance = 0;
     releaseGameBase(this.cleanup, this.hud, this.particles, this.cameraPulse);
     if (this.resetTimer) window.clearTimeout(this.resetTimer);
-    this.sparkleUntil = 0;
-    this.clearSparkles();
     this.particles = null;
     this.cameraPulse = null;
     if (this.guideGroup) removeAndDispose(this.guideGroup);
@@ -79,7 +77,6 @@ export class LineUpGame implements GameModule {
     this.trackGroup = undefined;
     this.couplingRing = undefined;
     this.guideArrow = undefined;
-    this.sparkleGroup = undefined;
     for (const car of this.cars) removeAndDispose(car.group);
     if (this.locomotive) removeAndDispose(this.locomotive);
     this.cars = [];
@@ -129,36 +126,31 @@ export class LineUpGame implements GameModule {
     if (!this.context) return;
     const guide = new THREE.Group();
 
+    // Keep the marker above both rails (top 0.22) and the sleepers.
+    const backing = new THREE.Mesh(
+      new THREE.CircleGeometry(1.37, 48),
+      new THREE.MeshBasicMaterial({ color: '#164568' }),
+    );
+    backing.rotation.x = -Math.PI / 2;
+    backing.position.y = 0.26;
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(1.05, 1.32, 48),
-      new THREE.MeshBasicMaterial({ color: '#ffd54f', transparent: true, opacity: 0.85, depthWrite: false }),
+      new THREE.RingGeometry(0.99, 1.23, 48),
+      new THREE.MeshBasicMaterial({ color: '#ffdf58', transparent: true }),
     );
     ring.rotation.x = -Math.PI / 2;
-    ring.position.y = 0.07;
-
+    ring.position.y = 0.28;
     const arrow = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.42, 0.62),
-      new THREE.MeshBasicMaterial({
-        color: '#ffca28',
-        transparent: true,
-        opacity: 0.95,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      }),
+      new THREE.CircleGeometry(0.73, 3, Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: '#ffffff' }),
     );
     arrow.rotation.x = -Math.PI / 2;
-    arrow.position.set(0, 0.12, -0.78);
-
-    const sparkles = new THREE.Group();
-    sparkles.position.y = 0.2;
-
-    guide.add(ring, arrow, sparkles);
-    guide.position.set(this.guideBaseX, 0, this.nextCouplingZ());
+    arrow.position.set(0, 0.32, 0.12);
+    guide.add(backing, ring, arrow);
+    guide.position.set(0, 0, this.nextCouplingZ());
     this.context.world.add(guide);
     this.guideGroup = guide;
     this.couplingRing = ring;
     this.guideArrow = arrow;
-    this.sparkleGroup = sparkles;
   }
 
   private nextCouplingZ(): number {
@@ -167,75 +159,37 @@ export class LineUpGame implements GameModule {
 
   private refreshGuide(): void {
     if (!this.guideGroup) return;
-    const hasTarget = this.currentTarget() !== null;
+    const hasTarget = this.cars.some((car) => !car.attached);
     this.guideGroup.visible = hasTarget;
-    if (hasTarget) this.guideGroup.position.set(this.guideBaseX, 0, this.nextCouplingZ());
+    if (hasTarget) this.guideGroup.position.set(0, 0, this.nextCouplingZ());
   }
 
   private startSuccessFeedback(item: TrainCar): void {
     const targetZ = this.nextCouplingZ();
     item.attached = true;
-    item.rejectUntil = undefined;
+    // After the last coupling this is also the order of the moving train.
+    this.cars.splice(this.cars.indexOf(item), 1);
+    this.cars.push(item);
     item.bounceUntil = performance.now() + 430;
     item.group.position.set(0, 0, targetZ);
     item.group.rotation.y = Math.PI;
     this.refreshGuide();
-    this.particles?.burst({ x: 0, y: 1, z: targetZ }, { count: 16 });
+    this.particles?.burst({ x: 0, y: 1, z: targetZ }, { count: 5 });
     this.cameraPulse?.trigger();
-    if (this.cars.every((car) => car.attached)) {
-      this.shakeUntil = performance.now() + 640;
-    }
-    this.spawnSparkles();
-  }
-
-  private spawnSparkles(): void {
-    if (!this.sparkleGroup) return;
-    this.clearSparkles();
-    for (let index = 0; index < 10; index++) {
-      const size = 0.08 + Math.random() * 0.08;
-      const sparkle = new THREE.Mesh(
-        new THREE.PlaneGeometry(size, size),
-        new THREE.MeshBasicMaterial({
-          color: '#fff59d',
-          transparent: true,
-          opacity: 0.95,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-        }),
-      );
-      const angle = (index / 10) * Math.PI * 2;
-      const radius = 0.45 + Math.random() * 0.5;
-      sparkle.position.set(Math.cos(angle) * radius, 0.18 + Math.random() * 0.38, Math.sin(angle) * radius);
-      sparkle.rotation.x = -Math.PI / 2;
-      this.sparkleGroup.add(sparkle);
-      this.sparkles.push(sparkle);
-    }
-    this.sparkleUntil = performance.now() + 620;
-  }
-
-  private clearSparkles(): void {
-    for (const sparkle of this.sparkles) removeAndDispose(sparkle);
-    this.sparkles = [];
   }
 
   private buildCar(color: TrainColor): void {
     if (!this.context) return;
     const group = createCar(color, 0.95);
-    const startX = color === 'red' ? -5.4 : color === 'blue' ? 5.2 : -2.6;
-    group.position.set(startX, 0, 3.2 + (color === 'green' ? 1.6 : Math.random() * 0.8));
-    group.rotation.y = Math.PI;
+    parkBesideTrack(group, color);
     this.context.world.add(group);
     this.cars.push({ group, color, dragging: false });
   }
 
   private startDrag(event: PointerEvent, raycaster: THREE.Raycaster): void {
     if (!this.context || this.pointerId !== null || this.trainRunning || !this.cars.some((car) => !car.attached)) return;
-    const hit = raycaster.intersectObjects(this.cars.filter((car) => !car.attached).map((car) => car.group), true)[0];
-    if (!hit) return;
-    let selected = hit.object;
-    while (selected.parent && !this.cars.some((car) => car.group === selected)) selected = selected.parent!;
-    const found = this.cars.find((car) => car.group === selected);
-    if (!found || found.attached) return;
+    const found = pickToy(this.context.world, event, raycaster, this.cars.filter((car) => !car.attached), (car) => car.group, 0.8);
+    if (!found) return;
     this.dragged = found;
     this.pointerId = event.pointerId;
     found.dragging = true;
@@ -243,10 +197,6 @@ export class LineUpGame implements GameModule {
     try { this.context.world.renderer.domElement.setPointerCapture(event.pointerId); } catch {}
     this.attachMoveAndRelease();
     this.context.sfx('pop');
-  }
-
-  private currentTarget(): TrainColor | null {
-    return COLORS.find((color) => !this.cars.some((car) => car.color === color && car.attached)) ?? null;
   }
 
   private attachMoveAndRelease(): void {
@@ -262,26 +212,20 @@ export class LineUpGame implements GameModule {
       if (event.pointerId !== this.pointerId) return;
       const item = this.dragged;
       if (!this.context || !item) return;
-      if (this.nearCoupling(item)) {
-        if (item.color === this.currentTarget()) {
-          this.context.sfx('chime');
-          this.context.speak(`${LABELS[item.color]}！`);
-          this.context.complete();
-          this.startSuccessFeedback(item);
-          this.hud?.setProgress(this.cars.filter((car) => car.attached).length, 3);
-          if (this.cars.every((car) => car.attached)) {
-            this.hud?.celebrate('しゅっぱつ！');
-            this.resetTimer = window.setTimeout(() => this.startTrain(), 900);
-          }
+      if (event.type === 'pointerup' && Math.abs(item.group.position.x) < 1.9) {
+        this.startSuccessFeedback(item);
+        this.context.sfx('chime');
+        this.hud?.setProgress(this.cars.filter((car) => car.attached).length, 3);
+        if (this.cars.every((car) => car.attached)) {
+          this.resetTimer = window.setTimeout(() => this.startTrain(), 560);
         } else {
-          item.rejectUntil = performance.now() + 520;
-          this.context.sfx('softNo');
-        const startX = item.color === 'red' ? -5.4 : item.color === 'blue' ? 5.2 : -2.6;
-        item.group.position.set(startX, 0, 3.2 + (item.color === 'green' ? 1.6 : Math.random() * 0.8));
+          this.context.speak(LABELS[item.color] + '！');
+          this.context.complete();
         }
       } else {
-        item.lastEvent = undefined;
+        parkBesideTrack(item.group, item.color);
       }
+      item.lastEvent = undefined;
       item.dragging = false;
       this.dragged = null;
       this.pointerId = null;
@@ -309,12 +253,6 @@ export class LineUpGame implements GameModule {
     canvas.addEventListener('lostpointercapture', release);
   }
 
-  private nearCoupling(item: TrainCar): boolean {
-    if (!this.locomotive) return false;
-    const targetZ = this.nextCouplingZ();
-    return Math.abs(item.group.position.x) < 1.9 && Math.abs(item.group.position.z - targetZ) < 2.6;
-  }
-
   private updateDrag(): void {
     const item = this.dragged;
     if (!item?.lastEvent || !this.context) return;
@@ -331,8 +269,7 @@ export class LineUpGame implements GameModule {
   private startTrain(): void {
     if (!this.context) return;
     this.trainRunning = true;
-    this.trainDistance = 0;
-    this.context.sfx('chime');
+    this.departureAt = performance.now();
     this.context.speak('れっしゃ しゅっぱつ！');
   }
 
@@ -342,57 +279,26 @@ export class LineUpGame implements GameModule {
     this.particles?.update(delta);
     this.cameraPulse?.update(delta);
     for (const car of this.cars) {
-      if (!car.attached && car.rejectUntil && now < car.rejectUntil) {
-        car.group.rotation.z = Math.sin(time * 24) * 0.07;
-      } else if (car.bounceUntil && now < car.bounceUntil) {
+      if (car.bounceUntil && now < car.bounceUntil) {
         const progress = 1 - (car.bounceUntil - now) / 430;
         car.group.position.y = Math.sin(progress * Math.PI) * 0.28;
         car.group.scale.setScalar(0.95 * (1 + Math.sin(progress * Math.PI) * 0.07));
       } else if (!car.dragging) {
         car.group.rotation.z = 0;
         car.group.position.y = 0;
-        car.group.scale.setScalar(1);
+        car.group.scale.setScalar(0.95);
       }
     }
 
-    if (this.guideGroup && this.couplingRing && this.guideArrow) {
-      const hasTarget = this.currentTarget() !== null;
-      this.guideGroup.visible = hasTarget;
-      if (hasTarget) {
-        this.couplingRing.material.opacity = 0.7 + Math.sin(time * 3.4) * 0.2;
-        this.couplingRing.scale.setScalar(1 + Math.sin(time * 3.4) * 0.06);
-        this.guideArrow.position.y = 0.12 + Math.sin(time * 4.2) * 0.045;
-        this.guideGroup.position.x = this.guideBaseX + Math.sin(time * 2.6) * 0.14;
-      }
-    }
-
-    if (this.sparkleUntil && now >= this.sparkleUntil) {
-      this.clearSparkles();
-      this.sparkleUntil = 0;
-    }
-
-    if (this.shakeUntil && now < this.shakeUntil && this.locomotive) {
-      const shakeProgress = 1 - (this.shakeUntil - now) / 640;
-      const shake = Math.sin(shakeProgress * Math.PI * 6) * (1 - shakeProgress) * 0.035;
-      this.locomotive.position.x = shake;
-      for (const car of this.cars) {
-        if (car.attached) car.group.position.x = -shake * 0.8;
-      }
-    } else if (this.shakeUntil) {
-      this.shakeUntil = 0;
-      if (this.locomotive) this.locomotive.position.x = 0;
-      for (const car of this.cars) {
-        if (car.attached) car.group.position.x = 0;
-      }
+    if (this.guideGroup?.visible && this.couplingRing && this.guideArrow) {
+      this.couplingRing.material.opacity = 0.88 + Math.sin(time * 3.4) * 0.12;
+      this.guideArrow.position.z = 0.12 + Math.sin(time * 3.4) * 0.1;
     }
 
     if (!this.trainRunning || !this.locomotive) return;
-    const speedFactor = Math.min(1, 0.35 + this.trainDistance / 12);
-    const speed = delta * 7 * speedFactor;
-    this.trainDistance += speed;
-    this.locomotive.position.z -= speed;
+    const t = Math.min(1, (now - this.departureAt) / 1550);
+    this.locomotive.position.z = LOCOMOTIVE_Z - 25 * (0.2 * t + 0.8 * t * t);
     this.locomotive.position.y = Math.sin(time * 11) * 0.018;
-    this.cameraPulse?.trigger();
     let cursorZ = this.locomotive.position.z;
     for (const car of this.cars) {
       cursorZ += COUPLING_SPACING;
@@ -400,7 +306,8 @@ export class LineUpGame implements GameModule {
       car.group.position.x = Math.sin(performance.now() / 500 + cursorZ) * 0.04;
       car.group.position.y = Math.sin(time * 10 + cursorZ * 1.7) * 0.016;
     }
-    if (this.trainDistance > 48) {
+    if (t >= 1) {
+      this.context?.complete();
       this.trainRunning = false;
       this.resetPositions();
     }
@@ -411,15 +318,13 @@ export class LineUpGame implements GameModule {
     this.resetTimer = undefined;
     this.hud?.setProgress(0, 3);
     for (const car of this.cars) car.bounceUntil = undefined;
-    this.shakeUntil = 0;
-    this.refreshGuide();
     if (!this.locomotive) return;
     this.locomotive.position.set(0, 0, LOCOMOTIVE_Z);
     for (const car of this.cars) {
       car.attached = false;
       car.group.scale.setScalar(0.95);
-      const startX = car.color === 'red' ? -5.4 : car.color === 'blue' ? 5.2 : -2.6;
-      car.group.position.set(startX, 0, 3.2 + (car.color === 'green' ? 1.6 : Math.random() * 0.8));
+      parkBesideTrack(car.group, car.color);
     }
+    this.refreshGuide();
   }
 }

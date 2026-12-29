@@ -1,495 +1,220 @@
 const fs = require('fs');
 const path = require('path');
+const outDir = path.join(__dirname, '..', 'src', 'assets');
 
-/**
- * Ultra Cute Anime-Style Character Eyes & Vehicle SVG Generator
- * Features:
- * - Expressive double-eyes with perspective (front big eye + rear secondary eye)
- * - Gradient/iridescent pupil with bottom reflex highlight
- * - Triple sparkling catchlights (large oval + small circle + star glint)
- * - Cute pink blush cheeks (チーク) on smiling vehicle face
- * - Open smiling happy mouth with pink tongue
- * - 3D thick glossy wheels & clean vehicle body curves
- */
-
-function generateCuteFace(eyeCenterX, eyeCenterY, eyeScale = 1.0, blushX, blushY, smileX, smileY) {
-  return `
-    <!-- CUTE PERSPECTIVE DUAL EYES & BLUSH -->
-    <!-- Rear Eye (Secondary Eye) -->
-    <ellipse cx="${eyeCenterX - 18 * eyeScale}" cy="${eyeCenterY - 1}" rx="${6.5 * eyeScale}" ry="${9 * eyeScale}" fill="#FFFFFF" stroke="#15334A" stroke-width="2"/>
-    <ellipse cx="${eyeCenterX - 17 * eyeScale}" cy="${eyeCenterY - 1}" rx="${4.2 * eyeScale}" ry="${6.2 * eyeScale}" fill="#152438"/>
-    <!-- Rear Eye Iris Glow -->
-    <path d="M ${eyeCenterX - 20 * eyeScale} ${eyeCenterY + 1} Q ${eyeCenterX - 17 * eyeScale} ${eyeCenterY + 4 * eyeScale} ${eyeCenterX - 14 * eyeScale} ${eyeCenterY + 1}" fill="none" stroke="#38BDF8" stroke-width="${1.5 * eyeScale}" stroke-linecap="round" opacity="0.9"/>
-    <!-- Rear Eye Highlights -->
-    <ellipse cx="${eyeCenterX - 19 * eyeScale}" cy="${eyeCenterY - 4 * eyeScale}" rx="${2.2 * eyeScale}" ry="${2.6 * eyeScale}" fill="#FFFFFF"/>
-    <circle cx="${eyeCenterX - 15 * eyeScale}" cy="${eyeCenterY + 1 * eyeScale}" r="${1.0 * eyeScale}" fill="#FFFFFF"/>
-    <!-- Rear Brow -->
-    <path d="M ${eyeCenterX - 23 * eyeScale} ${eyeCenterY - 13 * eyeScale} Q ${eyeCenterX - 17 * eyeScale} ${eyeCenterY - 16 * eyeScale} ${eyeCenterX - 11 * eyeScale} ${eyeCenterY - 12 * eyeScale}" fill="none" stroke="#15334A" stroke-width="2.2" stroke-linecap="round"/>
-
-    <!-- Front Eye (Main Big Sparkling Eye) -->
-    <ellipse cx="${eyeCenterX}" cy="${eyeCenterY}" rx="${10.5 * eyeScale}" ry="${13.5 * eyeScale}" fill="#FFFFFF" stroke="#15334A" stroke-width="2.6"/>
-    <!-- Main Pupil (Dark Navy) -->
-    <ellipse cx="${eyeCenterX + 1.2 * eyeScale}" cy="${eyeCenterY}" rx="${7.2 * eyeScale}" ry="${9.8 * eyeScale}" fill="#152438"/>
-    <!-- Bottom Iris Glow -->
-    <path d="M ${eyeCenterX - 3.5 * eyeScale} ${eyeCenterY + 3 * eyeScale} Q ${eyeCenterX + 1.5 * eyeScale} ${eyeCenterY + 7.5 * eyeScale} ${eyeCenterX + 6.5 * eyeScale} ${eyeCenterY + 3 * eyeScale}" fill="none" stroke="#38BDF8" stroke-width="${2.2 * eyeScale}" stroke-linecap="round" opacity="0.95"/>
-    <path d="M ${eyeCenterX - 2 * eyeScale} ${eyeCenterY + 5 * eyeScale} Q ${eyeCenterX + 1.5 * eyeScale} ${eyeCenterY + 8.5 * eyeScale} ${eyeCenterX + 5 * eyeScale} ${eyeCenterY + 5 * eyeScale}" fill="none" stroke="#7DD3FC" stroke-width="${1.2 * eyeScale}" stroke-linecap="round" opacity="0.9"/>
-    
-    <!-- Big Main Catchlight (Sparkle 1) -->
-    <ellipse cx="${eyeCenterX - 1.8 * eyeScale}" cy="${eyeCenterY - 4.5 * eyeScale}" rx="${3.6 * eyeScale}" ry="${4.2 * eyeScale}" fill="#FFFFFF"/>
-    <!-- Sub Catchlight (Sparkle 2) -->
-    <circle cx="${eyeCenterX + 4.5 * eyeScale}" cy="${eyeCenterY + 3.5 * eyeScale}" r="${1.8 * eyeScale}" fill="#FFFFFF"/>
-    <!-- Tiny Star Glint (Sparkle 3) -->
-    <circle cx="${eyeCenterX + 4.8 * eyeScale}" cy="${eyeCenterY - 3.2 * eyeScale}" r="${1.2 * eyeScale}" fill="#FFFFFF" opacity="0.95"/>
-
-    <!-- Cute Eyelash & Brow -->
-    <path d="M ${eyeCenterX - 8 * eyeScale} ${eyeCenterY - 11 * eyeScale} Q ${eyeCenterX + 2 * eyeScale} ${eyeCenterY - 15 * eyeScale} ${eyeCenterX + 11 * eyeScale} ${eyeCenterY - 10 * eyeScale}" fill="none" stroke="#15334A" stroke-width="3.2" stroke-linecap="round"/>
-    <path d="M ${eyeCenterX - 7 * eyeScale} ${eyeCenterY - 17 * eyeScale} Q ${eyeCenterX + 2 * eyeScale} ${eyeCenterY - 21 * eyeScale} ${eyeCenterX + 10 * eyeScale} ${eyeCenterY - 16 * eyeScale}" fill="none" stroke="#15334A" stroke-width="2.6" stroke-linecap="round"/>
-
-    <!-- Soft Pink Blush Cheek (チーク) -->
-    <ellipse cx="${blushX}" cy="${blushY}" rx="7.5" ry="4.5" fill="#FF6B8B" opacity="0.7"/>
-    <circle cx="${blushX - 2.5}" cy="${blushY - 1}" r="1.5" fill="#FFFFFF" opacity="0.6"/>
-
-    <!-- Happy Open Smile Mouth -->
-    <path d="M ${smileX - 8} ${smileY} Q ${smileX} ${smileY + 12} ${smileX + 10} ${smileY + 1} Z" fill="#E63946" stroke="#15334A" stroke-width="2.5" stroke-linejoin="round"/>
-    <!-- Tongue in Mouth -->
-    <path d="M ${smileX - 4} ${smileY + 6} Q ${smileX + 1} ${smileY + 11} ${smileX + 6} ${smileY + 6} Z" fill="#FF8DA1"/>
-  `;
+// The same little wooden toys appear in the picture book, puzzles and driving scenes.
+const ink = '#253d52';
+const paints = {
+  red: ['#ff5146', '#c93237', '#ff9973'],
+  blue: ['#338ced', '#235ba9', '#7eddff'],
+  yellow: ['#ffbb23', '#e7791d', '#ffe878'],
+  green: ['#28b58f', '#117872', '#84e2ac'],
+};
+const group = (x, y, scale, drawing) => `<g transform="translate(${x} ${y}) scale(${scale})">${drawing}</g>`;
+const dot = (x, y, r, color) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${color}"/>`;
+const box = (x,y,w,h,r,color) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${color}"/>`;
+const line = (d, color, w) => `<path d="${d}" stroke="${color}" stroke-width="${w}" fill="none"/>`;
+const shape = (d, color) => `<path d="${d}" fill="${color}"/>`;
+const many = (n, draw) => Array.from({length:n}, (_,i)=>draw(i)).join('');
+const star = (x,y,s) => group(x,y,s,shape('M0 -14 4 -5 14 -4 7 3 9 13 0 8 -9 13 -7 3 -14 -4 -4 -5Z','#ffcf36'));
+const gloss = (x,y,s) => group(x,y,s,shape('M0 -17 Q1 -1 13 0 Q1 1 0 17 Q-1 1 -13 0 Q-1 -1 0 -17','#fff'));
+function save(name,w,h,body,scale=1,aspect='xMidYMid meet') {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w*scale}" height="${h*scale}" preserveAspectRatio="${aspect}" stroke-linecap="round" stroke-linejoin="round">
+${body}
+</svg>\n`;
+  fs.writeFileSync(path.join(outDir,name+'.svg'),svg.replace(/[ \t]+$/gm, ''));
 }
-
-function generateFireEngine(isBig, isDirty) {
-  const scale = isBig ? 1.4 : 1.0;
-  const w = 200 * scale;
-  const h = 135 * scale;
-
-  let mudLayer = '';
-  if (isDirty) {
-    mudLayer = `
-      <!-- Mud Splats -->
-      <path d="M 22 75 Q 35 55 50 78 T 80 65 T 110 80 T 140 68 T 170 82 T 185 92 L 185 102 L 22 102 Z" fill="#6B4226" opacity="0.88"/>
-      <circle cx="50" cy="92" r="15" fill="#4A2E1A" opacity="0.85"/>
-      <circle cx="145" cy="92" r="15" fill="#4A2E1A" opacity="0.85"/>
-      <path d="M 40 48 Q 52 38 62 54 Q 68 60 55 70 Z" fill="#6B4226" opacity="0.8"/>
-      <circle cx="120" cy="45" r="10" fill="#6B4226" opacity="0.8"/>
-      <circle cx="150" cy="32" r="8" fill="#6B4226" opacity="0.8"/>
-    `;
+function wheel(x,y,r=24) {
+  return group(x,y,r/24, `
+    ${dot(0,0,24,'#1f3549')}${dot(0,-2,20,'#354f66')}
+    ${line('M-16 -8 Q-12 -16 -4 -17','#59788b',3)}
+    ${dot(0,0,13,'#d7e8e9')}${dot(0,1,9,'#8daebb')}${dot(0,0,5,'#fdfdf1')}`);
+}
+function beacon(x,y,blue) {
+  return group(x,y,1,`
+    ${box(0,0,24,21,9,ink)}${box(3,3,18,17,6,blue?'#32bcff':'#ff5348')}
+    ${line('M8 10 Q8 7 11 7','#fff',3)}${box(-3,16,30,7,3,ink)}`);
+}
+function bodywork(color) {
+  switch (color) {
+    case 'red': return `
+    ${box(13,26,100,48,9,'#ff5146')}
+    ${box(22,35,66,32,4,'#ffe6c2')}
+    ${line('M29 44H81M29 52H81M29 60H81','#af6853',2)}
+    ${box(17,12,96,13,4,'#ffcd47')}
+    ${line('M32 14V23M49 14V23M66 14V23M83 14V23M100 14V23',ink,3)}
+    ${beacon(124,4,false)}
+    ${line('M16 79H101','#ffefe3',7)}
+    ${dot(87,89,12,'#ffd45c')}${dot(87,89,5,'#ff7764')}`;
+    case 'blue': return `
+    ${shape('M11 74Q10 60 26 57L49 33Q58 24 74 24H119V82H14Z','#faffff')}
+    ${shape('M39 59L59 39Q63 35 72 35H97V59Z','#9de5ff')}
+    ${box(11,71,100,24,7,'#24568e')}
+    ${beacon(108,5,false)}${beacon(130,5,true)}
+    ${star(85,80,.8)}`;
+    case 'yellow': return `
+    ${shape('M10 34H89L102 20H117L96 79H28Z','#ffb719')}
+    ${line('M30 46L37 66M52 46L56 66M75 46V66','#da731e',6)}
+    ${box(5,27,94,12,5,'#ffdd61')}${beacon(126,7,false)}`;
+    default: return `
+    ${box(9,12,94,79,14,'#15a58c')}
+    ${line('M19 32Q19 22 30 22H84','#69dfb6',6)}
+    ${dot(56,54,24,'#fff8d4')}
+    ${shape('M43 60Q35 37 70 39Q77 68 48 66Z','#73ce66')}
+    ${line('M42 70L61 51',ink,3)}`;
   }
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 135" width="${w}" height="${h}">
-  <!-- Drop Shadow -->
-  <ellipse cx="100" cy="118" rx="82" ry="10" fill="rgba(21, 51, 74, 0.2)" />
-
-  <g transform="translate(0, 0)">
-    <!-- Red Emergency Siren Light Glow -->
-    <circle cx="130" cy="14" r="12" fill="#FF3B30" opacity="0.35"/>
-    <path d="M 124 20 L 124 13 Q 130 7 136 13 L 136 20 Z" fill="#FF0000" stroke="#15334A" stroke-width="2.5"/>
-    <rect x="122" y="20" width="16" height="5" rx="1.5" fill="#FFCC00" stroke="#15334A" stroke-width="2"/>
-
-    <!-- Ladder on Roof -->
-    <rect x="35" y="14" width="78" height="8" rx="3" fill="#FFD166" stroke="#15334A" stroke-width="2.5"/>
-    <line x1="48" y1="14" x2="48" y2="22" stroke="#15334A" stroke-width="2"/>
-    <line x1="61" y1="14" x2="61" y2="22" stroke="#15334A" stroke-width="2"/>
-    <line x1="74" y1="14" x2="74" y2="22" stroke="#15334A" stroke-width="2"/>
-    <line x1="87" y1="14" x2="87" y2="22" stroke="#15334A" stroke-width="2"/>
-    <line x1="100" y1="14" x2="100" y2="22" stroke="#15334A" stroke-width="2"/>
-
-    <!-- Fire Engine Main Body -->
-    <path d="M 22 36 C 22 28 28 22 36 22 L 115 22 L 115 92 L 22 92 Z" fill="#E63946" stroke="#15334A" stroke-width="4.5" stroke-linejoin="round"/>
-    
-    <!-- Front Cabin Hood & Sloped Windshield -->
-    <path d="M 112 22 L 140 22 C 152 22 165 30 172 45 L 178 60 C 182 68 182 92 172 92 L 112 92 Z" fill="#EE2B3B" stroke="#15334A" stroke-width="4.5" stroke-linejoin="round"/>
-
-    <!-- White Side Stripe -->
-    <path d="M 22 56 L 178 56 L 178 66 L 22 66 Z" fill="#FFFFFF"/>
-    <line x1="22" y1="56" x2="178" y2="56" stroke="#15334A" stroke-width="2"/>
-    <line x1="22" y1="66" x2="178" y2="66" stroke="#15334A" stroke-width="2"/>
-
-    <!-- Silver Shutter Equipment Door -->
-    <rect x="32" y="30" width="50" height="23" rx="3" fill="#D8E2DC" stroke="#15334A" stroke-width="2.5"/>
-    <line x1="32" y1="36" x2="82" y2="36" stroke="#9A9EAB" stroke-width="1.5"/>
-    <line x1="32" y1="41" x2="82" y2="41" stroke="#9A9EAB" stroke-width="1.5"/>
-    <line x1="32" y1="47" x2="82" y2="47" stroke="#9A9EAB" stroke-width="1.5"/>
-
-    <!-- Hose Reel Indicator -->
-    <circle cx="68" cy="78" r="8" fill="#FFD166" stroke="#15334A" stroke-width="2"/>
-    <circle cx="68" cy="78" r="3" fill="#E63946"/>
-
-    <!-- Large Front Cabin Windshield Window -->
-    <path d="M 108 26 L 140 26 C 148 26 156 32 160 42 L 162 52 L 108 52 Z" fill="#EAF8FF" stroke="#15334A" stroke-width="3"/>
-    
-    <!-- ULTRA CUTE ANIME FACE -->
-    ${generateCuteFace(144, 38, 1.05, 154, 62, 164, 72)}
-
-    <!-- Window Glare Highlight -->
-    <path d="M 112 29 L 124 29" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
-
-    ${mudLayer}
-
-    <!-- Front Bumper -->
-    <path d="M 175 70 Q 183 70 183 80 Q 183 88 172 88" fill="#CED4DA" stroke="#15334A" stroke-width="3.5" stroke-linejoin="round"/>
-
-    <!-- Cute Big Headlight -->
-    <circle cx="174" cy="58" r="7" fill="#FFEA00" stroke="#15334A" stroke-width="3"/>
-    <circle cx="176" cy="56" r="2.5" fill="#FFFFFF"/>
-
-    <!-- Rear Taillight -->
-    <rect x="17" y="62" width="7" height="16" rx="3" fill="#FF0000" stroke="#15334A" stroke-width="2.5"/>
-
-    <!-- Wheels (Back) -->
-    <circle cx="50" cy="94" r="20" fill="#2B2D42" stroke="#15334A" stroke-width="4.5"/>
-    <circle cx="50" cy="94" r="9" fill="#E9ECEF" stroke="#15334A" stroke-width="2"/>
-    <circle cx="50" cy="94" r="3.5" fill="#15334A"/>
-
-    <!-- Wheels (Front) -->
-    <circle cx="145" cy="94" r="20" fill="#2B2D42" stroke="#15334A" stroke-width="4.5"/>
-    <circle cx="145" cy="94" r="9" fill="#E9ECEF" stroke="#15334A" stroke-width="2"/>
-    <circle cx="145" cy="94" r="3.5" fill="#15334A"/>
+}
+function car(color,dirty=false) {
+  const [paint,shade,light] = paints[color];
+  const blue = color==='blue';
+  const eye = x => group(x,49,1,`<ellipse rx="5.1" ry="7.6" fill="${ink}"/>${dot(1,-3,1.8,'white')}`);
+  return `<g>
+  <ellipse cx="99" cy="122" rx="92" ry="7" fill="#1a3952" opacity=".14"/>
+  <g stroke="${ink}" stroke-width="3.8">
+    ${box(11,58,170,43,11,shade)}
+    ${bodywork(color)}
+    ${shape('M104 98V36Q104 21 121 21H151Q166 21 174 39L187 67Q195 70 195 81V92Q195 101 185 101H114Z',blue?'#f8fdff':paint)}
+    ${shape('M113 45Q113 32 125 32H149Q160 32 166 44L175 62Q176 67 169 67H122Q113 67 113 59Z','#d7f9fc')}
+    ${box(4,84,17,14,5,'#fff3d9')}${box(173,87,25,13,6,'#deeced')}
+    ${dot(185,76,7,'#ffe574')}
   </g>
-</svg>`;
+  ${line('M115 27H150',blue?'#b8e7fd':light,4)}
+  ${shape('M116 52V44Q116 35 126 35H143L121 64Q115 63 116 52Z','#fff')}
+  ${eye(133)}${eye(158)}
+  <ellipse cx="122" cy="59" rx="6" ry="3.3" fill="#ff9b8c"/>
+  <ellipse cx="166" cy="59" rx="5" ry="3.3" fill="#ff9b8c"/>
+  ${line('M140 58Q146 65 152 58',ink,2.8)}
+  ${line('M112 76H124',ink,3)}
+  ${color==='yellow'?wheel(31,102,20)+wheel(74,102,20):wheel(46,100)}
+  ${wheel(148,100)}
+  ${dirty?shape('M16 56Q29 43 39 61T65 71Q88 71 86 83T60 93Q51 79 31 85T16 56M91 55Q77 24 97 29T115 53Q107 66 91 55M158 87Q161 68 175 74T184 99Q164 109 158 87','#915d42'):''}
+</g>`;
+}
+function garage(color) {
+  const [paint,shade,light]=paints[color];
+  return `<g stroke="${ink}" stroke-width="4">
+  ${box(10,46,180,122,6,paint)}
+  ${shape('M5 51L83 11Q100 2 117 11L195 51V66L100 25 5 66Z',shade)}
+  ${shape('M12 61L100 21 188 61',paint)}
+  ${box(30,63,140,104,3,'#365366')}
+  ${line('M18 72V154M182 72V154',light,5)}
+  ${box(4,162,192,12,5,'#fff3d6')}
+  ${dot(100,43,12,'#fff7d5')}
+</g>`;
+}
+const signal = `${box(42,97,16,128,7,ink)}${box(46,115,5,104,2,'#8597a6')}
+${box(21,216,58,11,5,ink)}${box(5,3,90,173,32,ink)}${box(11,8,78,161,27,'#42576b')}
+${many(3,i=>dot(50,37+i*52,24,'#1b2f43')+dot(50,38+i*52,19,'#2c4051'))}`;
+for(const color of Object.keys(paints)) {
+  save('car_'+color,200,135,car(color));
+  save('car_'+color+'_big',200,135,car(color),1.4);
+  save('garage_'+color,200,180,garage(color));
+}
+save('car_dirty',200,135,car('red',true));
+for (const color of ['blue','yellow','green']) save('car_dirty_'+color,200,135,car(color,true));
+save('signal',100,230,signal);
+
+// Orchard, village and shore. Keep the horizon anchored to the play surface.
+const cloud = (x,y,s) => group(x,y,s,shape('M0 0Q-5 -19 19 -19Q25 -49 56 -38Q78 -35 81 -15Q111 -20 111 0Z','#fffefa'));
+const tree = (x,y,s,leaf='#2ea481')=>group(x,y,s,`
+  ${box(-5,-56,10,60,4,'#966246')}
+  ${shape('M0 -113C27 -113 52 -31 18 -21C-53 0 -35 -109 0 -113',leaf)}
+  ${line('M-18 -62Q-16 -85 -6 -94','#ffffff50',7)}
+  ${line('M0 -9V-49M0 -27L-13 -39','#81523c',5)}`);
+const house = (x,y,s,roof)=>group(x,y,s,`
+  ${box(0,-65,100,66,5,'#fff2cf')}${box(66,-103,12,37,1,'#bd785d')}
+  ${shape('M-10 -61L42 -103Q50 -110 58 -103L110 -61Z',roof)}
+  ${box(40,-38,20,39,8,'#b57955')}${box(12,-42,18,24,5,'#72bcce')}${box(70,-42,18,24,5,'#72bcce')}
+  ${dot(50,-76,8,'#fff6ce')}`);
+const flower = (x,y,s,color)=>group(x,y,s,`
+  ${line('M0 0V-21M0 -6L-9 -12','#308968',4)}
+  ${many(6,i=>`<g transform="rotate(${i*60} 0 -23)">${dot(0,-33,7,color)}</g>`)}
+  ${dot(0,-23,7,'#ffbc30')}`);
+const balloon = (x,y,s) => group(x,y,s,`
+  ${line('M-15 21L-8 51H8L15 21','#995d3e',3)}
+  ${box(-11,42,22,16,4,'#b9734a')}
+  ${shape('M-11 30Q-72 -40 0 -48Q72 -40 11 30Z','#ff7253')}
+  ${shape('M-5 30Q-31 -40 0 -48Q31 -40 5 30Z','#ffdf81')}
+  ${line('M-23 -27L-27 -18','#fff6dd',5)}`);
+const sky = `<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#79d7f7"/><stop offset="1" stop-color="#fff9cf"/></linearGradient></defs>
+${box(0,0,1200,520,0,'url(#sky)')}
+${cloud(-26,122,1.6)}${cloud(212,61,.85)}${cloud(835,115,1.5)}${cloud(1016,228,2.1)}${cloud(300,220,1.5)}
+${shape('M0 315Q140 170 308 311Q410 120 615 323Q870 80 1070 302Q1130 250 1200 265V510H0Z','#91d6bb')}
+${shape('M0 287Q170 256 397 390Q621 190 997 365Q1090 290 1200 307V525H0Z','#66be9b')}
+${house(145,371,1,'#f07b53')}${house(254,374,.68,'#497e9c')}${house(768,366,.83,'#f07b53')}${house(859,363,1,'#4889a6')}
+${many(14,i=>tree(i*92,402,0.6+(i*5%9)/10,i%2?'#469d78':'#58b561'))}
+${shape('M0 357Q300 428 600 360T1200 345V800H0Z','#b8df76')}
+${shape('M0 421Q260 348 615 450Q1043 335 1200 400V800H0Z','#93d576')}`;
+const meadow = `${sky}
+${balloon(126,190,1.05)}${tree(23,520,2.4)}${tree(1142,510,1.9,'#3d9e71')}${tree(1200,537,1.6)}
+${many(32,i=>flower(i*39,485+(i*47)%284,.45+i%4*.14,['#fffbe8','#ff8771','#ffeb70'][i%3]))}`;
+save('orchard',1200,800,meadow,1,'none');
+save('village',1200,800,`${sky}
+${dot(728,178,59,'#ffdb69')}${balloon(349,156,1.2)}
+${tree(80,473,1.94)}${tree(680,465,1.28,'#61af50')}${tree(1159,455,2.1)}
+${house(456,430,1.42,'#fa704d')}${house(608,425,.73,'#4388ae')}
+${line('M0 448H1200M0 470H1200','#fff3d5',12)}
+${many(24,i=>box(20+i*51,424,14,65,7,'#fff7de'))}
+${many(32,i=>flower(i*39,505+(i*17)%22,.58+i%4*.12,i%3?'#fffbe8':'#ff8868'))}
+${box(0,538,1200,215,0,'#5d7687')}${box(0,531,1200,10,0,'#fff6db')}
+<path d="M-30 681H1240" stroke="#fff4c4" stroke-width="12" stroke-dasharray="94 68"/>
+${box(0,744,1200,10,0,'#fff6db')}
+${many(15,i=>flower(i*89,805+i%4*5,1.1,i%3?'#fffbe8':'#ff8868'))}`,1,'none');
+const bubble = (x,y,r)=>group(x,y,r/40,`
+  <circle r="38" fill="#d6faff77" stroke="#fff" stroke-width="4"/>
+  ${line('M-25 -10Q-21 -24 -7 -26','white',7)}${line('M12 28Q23 24 27 12','#ffedac',4)}`);
+const smallCar = (x,y,s,c) => group(x,y,s,car(c));
+const road = `${box(0,119,320,61,0,'#7993a1')}<path d="M-10 164H340" stroke="#fff3c8" stroke-width="5" stroke-dasharray="35 26"/>`;
+function scene(sky,grass='#9fdb7e') {
+  return `${box(0,0,320,180,0,sky)}${cloud(13,53,.72)}${cloud(208,36,.87)}
+    ${shape('M0 98Q64 53 182 105Q264 58 320 82V180H0Z',grass)}`;
+}
+const pictures = {
+  signal: scene('#90dffe') + tree(18,117,.7)+road+smallCar(28,19,1.07,'red')+
+    group(231,8,.69,signal+dot(50,37,20,'#ff5146')+dot(50,89,20,'#ffcf45')+dot(50,141,20,'#55e3a1')),
+  'color-garage': scene('#ffdf96','#eac794')+group(18,12,.77,garage('red'))+group(143,16,.84,garage('blue'))+
+    smallCar(130,66,.85,'blue'),
+  'big-small': scene('#97e5d9')+tree(295,112,.7)+tree(20,117,.53)+smallCar(12,13,1.08,'yellow')+smallCar(199,90,.55,'yellow'),
+  trace: box(0,0,320,180,0,'#b7e58f')+tree(42,103,.72)+tree(300,162,.78)+flower(250,149,.62,'#ff8484')+
+    line('M-4 145C200 153 115 18 330 33','#65798b',58)+
+    '<path d="M-4 145C200 153 115 18 330 33" stroke="#fff6c7" fill="none" stroke-dasharray="16 17" stroke-width="6"/>'+
+    star(201,54,1.3)+star(265,32,1.28)+smallCar(30,48,.78,'green'),
+  'car-wash':box(0,0,320,180,0,'#68d6ec')+smallCar(48,22,1.08,'blue')+
+    bubble(68,88,33)+bubble(112,57,24)+bubble(57,33,13)+bubble(263,114,30)+bubble(280,61,15)+
+    '<g transform="rotate(-21 109 66)">'+box(75,46,79,41,13,'#ec8d37')+box(75,39,79,38,12,'#ffde5d')+dot(90,51,5,'#efa731')+dot(130,64,6,'#efa731')+'</g>'+gloss(215,25,.9),
+  puzzle: box(0,0,320,180,0,'#e4d3ff')+
+    '<defs><clipPath id="back"><rect width="100" height="135"/></clipPath><clipPath id="front"><rect x="100" width="100" height="135"/></clipPath></defs>'+
+    group(25,20,1.05,'<g clip-path="url(#back)">'+car('red')+'</g>')+
+    group(61,20,1.05,'<g clip-path="url(#front)">'+car('red')+'</g>')+
+    line('M148 33V56M148 124V147','#fff',6)+gloss(149,90,1.3),
+  'lights-sound':box(0,0,320,180,0,'#334a82')+dot(264,46,27,'#ffe692')+dot(253,37,23,'#334a82')+
+    gloss(35,35,.8)+gloss(198,25,.6)+gloss(300,89,.7)+road+shape('M181 104L320 70V164Z','#fffbb5')+smallCar(14,25,1,'blue'),
+  'line-up':scene('#ffc794')+tree(139,95,.65)+house(221,97,.65,'#ff8353')+
+    many(13,i=>box(i*27,125,12,38,4,'#cc8657'))+line('M0 132H320M0 153H320','#5b6a76',6)+
+    smallCar(6,64,.5,'green')+smallCar(99,58,.55,'yellow')+smallCar(199,47,.64,'red'),
+  'ball-pool':box(0,0,320,180,0,'#c6f2ff')+box(0,122,320,58,0,'#489dc8')+
+    ['#ff8465','#37b684','#ffce39','#6096f6','#ed82b3'].map((c,i)=>{
+      const x=44+i*58,y=[96,62,119,65,107][i];
+      return dot(x,y,42,c)+dot(x-13,y-15,11,'#ffffff88');
+    }).join(''),
+  'bubble-pop':box(0,0,320,180,0,'#56b6de')+bubble(65,101,40)+bubble(96,36,18)+bubble(166,78,60)+bubble(239,130,30)+bubble(271,47,25)+gloss(195,37,.9),
+  'flower-garden':scene('#a3e8ff')+dot(250,41,26,'#ffcf3b')+flower(66,149,2.6,'#fff9db')+flower(157,153,3.55,'#ff777e')+flower(245,157,2.27,'#847bee')+dot(145,66,4,ink)+dot(170,66,4,ink)+line('M150 78Q157 85 165 78',ink,3),
+  'three-world':scene('#99e2ff')+shape('M133 88H179L312 180H8Z','#748998')+house(26,110,.67,'#ed6953')+tree(266,133,1)+tree(214,101,.52)+smallCar(85,61,.84,'red'),
+};
+// Bleed above and below the picture keeps faces inside both wide and square crops.
+const lowerEdge = {
+  signal:'#7993a1', 'color-garage':'#eac794', 'big-small':'#9fdb7e',
+  'lights-sound':'#7993a1', 'line-up':'#9fdb7e', 'ball-pool':'#489dc8',
+  'flower-garden':'#9fdb7e', 'three-world':'#9fdb7e',
+};
+for (const [name, drawing] of Object.entries(pictures)) {
+  const skyColor = drawing.match(/fill="([^"]+)"/)[1];
+  const edge = lowerEdge[name] || skyColor;
+  const extension = name==='three-world' ? shape('M8 250H312L440 340H-120Z','#748998') : '';
+  save('menu_'+name,320,320,box(0,0,320,160,0,skyColor)+box(0,160,320,160,0,edge)+
+    group(0,70,1,drawing)+extension);
 }
 
-function generatePoliceCar(isBig) {
-  const scale = isBig ? 1.4 : 1.0;
-  const w = 200 * scale;
-  const h = 135 * scale;
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 135" width="${w}" height="${h}">
-  <!-- Drop Shadow -->
-  <ellipse cx="100" cy="118" rx="82" ry="10" fill="rgba(21, 51, 74, 0.2)" />
-
-  <g transform="translate(0, 0)">
-    <!-- Red V-Siren Bar Glow -->
-    <circle cx="105" cy="12" r="14" fill="#FF2D55" opacity="0.3"/>
-    <!-- V-Siren Bar Body -->
-    <path d="M 90 16 L 118 16 L 123 23 L 85 23 Z" fill="#FF2D55" stroke="#15334A" stroke-width="2.5"/>
-    <rect x="98" y="23" width="12" height="5" fill="#CED4DA" stroke="#15334A" stroke-width="2"/>
-
-    <!-- Police Car Roof Curve (White) -->
-    <path d="M 48 44 L 65 22 L 140 22 C 155 22 166 32 172 44 Z" fill="#FFFFFF" stroke="#15334A" stroke-width="4.5" stroke-linejoin="round"/>
-
-    <!-- Lower Body Base (Black) -->
-    <path d="M 22 42 C 22 42 22 92 36 92 L 180 92 C 188 92 188 72 186 60 C 184 50 174 42 166 42 Z" fill="#1A1A1E" stroke="#15334A" stroke-width="4.5" stroke-linejoin="round"/>
-    
-    <!-- White Top Body Wrap -->
-    <path d="M 22 44 L 182 44 L 182 60 Q 100 62 22 60 Z" fill="#FFFFFF"/>
-    <line x1="22" y1="60" x2="182" y2="60" stroke="#15334A" stroke-width="3"/>
-
-    <!-- Rear Window & Front Windshield -->
-    <rect x="62" y="27" width="28" height="18" rx="3" fill="#EAF8FF" stroke="#15334A" stroke-width="3"/>
-    <path d="M 98 25 L 140 25 C 150 25 158 32 162 42 L 164 50 L 98 50 Z" fill="#EAF8FF" stroke="#15334A" stroke-width="3"/>
-
-    <!-- ULTRA CUTE ANIME FACE -->
-    ${generateCuteFace(144, 37, 1.05, 154, 60, 166, 70)}
-
-    <!-- Gold Police Star Badge Emblem on Side Door -->
-    <polygon points="98,66 100,72 106,72 101,76 103,82 98,78 93,82 95,76 90,72 96,72" fill="#FFD166" stroke="#15334A" stroke-width="2"/>
-
-    <!-- Cute Big Headlight -->
-    <circle cx="178" cy="55" r="6.5" fill="#FFEA00" stroke="#15334A" stroke-width="3"/>
-    <circle cx="179" cy="53" r="2.2" fill="#FFFFFF"/>
-
-    <!-- Rear Taillight -->
-    <rect x="17" y="52" width="7" height="14" rx="3" fill="#FF3B30" stroke="#15334A" stroke-width="2.5"/>
-
-    <!-- Wheels (Back) -->
-    <circle cx="50" cy="94" r="20" fill="#2B2D42" stroke="#15334A" stroke-width="4.5"/>
-    <circle cx="50" cy="94" r="9" fill="#E2E8F0" stroke="#15334A" stroke-width="2"/>
-    <circle cx="50" cy="94" r="3.5" fill="#15334A"/>
-
-    <!-- Wheels (Front) -->
-    <circle cx="145" cy="94" r="20" fill="#2B2D42" stroke="#15334A" stroke-width="4.5"/>
-    <circle cx="145" cy="94" r="9" fill="#E2E8F0" stroke="#15334A" stroke-width="2"/>
-    <circle cx="145" cy="94" r="3.5" fill="#15334A"/>
-  </g>
-</svg>`;
-}
-
-function generateDumpTruck(isBig) {
-  const scale = isBig ? 1.4 : 1.0;
-  const w = 200 * scale;
-  const h = 135 * scale;
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 135" width="${w}" height="${h}">
-  <!-- Drop Shadow -->
-  <ellipse cx="100" cy="118" rx="82" ry="10" fill="rgba(21, 51, 74, 0.2)" />
-
-  <g transform="translate(0, 0)">
-    <!-- Yellow Beacon Light -->
-    <rect x="135" y="16" width="12" height="9" rx="2.5" fill="#FF9F1C" stroke="#15334A" stroke-width="2.5"/>
-
-    <!-- Large Tilted Dump Cargo Bed -->
-    <path d="M 22 28 L 110 28 L 110 74 L 22 74 Z" fill="#FB8500" stroke="#15334A" stroke-width="4.5" stroke-linejoin="round"/>
-    <line x1="50" y1="28" x2="50" y2="74" stroke="#15334A" stroke-width="2.5"/>
-    <line x1="80" y1="28" x2="80" y2="74" stroke="#15334A" stroke-width="2.5"/>
-
-    <!-- Front Heavy Duty Yellow Cabin -->
-    <path d="M 112 25 L 155 25 C 166 25 174 33 177 46 L 180 74 L 112 74 Z" fill="#FFB703" stroke="#15334A" stroke-width="4.5" stroke-linejoin="round"/>
-    
-    <!-- Cabin Window -->
-    <path d="M 116 29 L 152 29 C 160 29 166 35 168 45 L 169 54 L 116 54 Z" fill="#EAF8FF" stroke="#15334A" stroke-width="3"/>
-
-    <!-- ULTRA CUTE ANIME FACE -->
-    ${generateCuteFace(148, 40, 1.05, 158, 62, 168, 68)}
-
-    <!-- Hazard Safety Bumper Stripes -->
-    <rect x="22" y="74" width="158" height="16" fill="#333333" stroke="#15334A" stroke-width="3"/>
-    <path d="M 32 74 L 44 90 M 56 74 L 68 90 M 80 74 L 92 90 M 104 74 L 116 90 M 128 74 L 140 90 M 152 74 L 164 90" stroke="#FFB703" stroke-width="4.5"/>
-
-    <!-- Headlight -->
-    <circle cx="178" cy="60" r="6.5" fill="#FFFFFF" stroke="#15334A" stroke-width="3"/>
-
-    <!-- Dual Heavy Wheels (Back) -->
-    <circle cx="48" cy="94" r="21" fill="#2B2D42" stroke="#15334A" stroke-width="4.5"/>
-    <circle cx="48" cy="94" r="9" fill="#FFB703" stroke="#15334A" stroke-width="2"/>
-    <circle cx="48" cy="94" r="3.5" fill="#15334A"/>
-
-    <circle cx="90" cy="94" r="21" fill="#2B2D42" stroke="#15334A" stroke-width="4.5"/>
-    <circle cx="90" cy="94" r="9" fill="#FFB703" stroke="#15334A" stroke-width="2"/>
-    <circle cx="90" cy="94" r="3.5" fill="#15334A"/>
-
-    <!-- Heavy Wheel (Front) -->
-    <circle cx="152" cy="94" r="21" fill="#2B2D42" stroke="#15334A" stroke-width="4.5"/>
-    <circle cx="152" cy="94" r="9" fill="#FFB703" stroke="#15334A" stroke-width="2"/>
-    <circle cx="152" cy="94" r="3.5" fill="#15334A"/>
-  </g>
-</svg>`;
-}
-
-function generateGreenTruck(isBig) {
-  const scale = isBig ? 1.4 : 1.0;
-  const w = 200 * scale;
-  const h = 135 * scale;
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 135" width="${w}" height="${h}">
-  <!-- Drop Shadow -->
-  <ellipse cx="100" cy="118" rx="82" ry="10" fill="rgba(21, 51, 74, 0.2)" />
-
-  <g transform="translate(0, 0)">
-    <!-- Roof Beacon Light -->
-    <rect x="130" y="16" width="12" height="9" rx="2.5" fill="#52B788" stroke="#15334A" stroke-width="2.5"/>
-
-    <!-- Rear Green Container -->
-    <rect x="22" y="26" width="85" height="66" rx="10" fill="#2A9D8F" stroke="#15334A" stroke-width="4.5"/>
-    <circle cx="64" cy="56" r="16" fill="#E9C46A" opacity="0.95" stroke="#15334A" stroke-width="2"/>
-    <!-- Leaf Icon Motif -->
-    <path d="M 64 45 Q 75 51 70 65 Q 55 67 64 45 Z" fill="#2A9D8F"/>
-
-    <!-- Green Cabin Front -->
-    <path d="M 108 24 L 152 24 C 162 24 170 32 174 44 L 176 92 L 108 92 Z" fill="#52B788" stroke="#15334A" stroke-width="4.5" stroke-linejoin="round"/>
-
-    <!-- Cabin Window -->
-    <path d="M 112 28 L 148 28 C 156 28 162 34 164 44 L 165 54 L 112 54 Z" fill="#EAF8FF" stroke="#15334A" stroke-width="3"/>
-
-    <!-- ULTRA CUTE ANIME FACE -->
-    ${generateCuteFace(144, 40, 1.05, 154, 62, 166, 72)}
-
-    <!-- Headlight -->
-    <circle cx="174" cy="62" r="6.5" fill="#FFEA00" stroke="#15334A" stroke-width="3"/>
-
-    <!-- Wheels (Back) -->
-    <circle cx="52" cy="94" r="20" fill="#2B2D42" stroke="#15334A" stroke-width="4.5"/>
-    <circle cx="52" cy="94" r="9" fill="#E9C46A" stroke="#15334A" stroke-width="2"/>
-    <circle cx="52" cy="94" r="3.5" fill="#15334A"/>
-
-    <!-- Wheels (Front) -->
-    <circle cx="145" cy="94" r="20" fill="#2B2D42" stroke="#15334A" stroke-width="4.5"/>
-    <circle cx="145" cy="94" r="9" fill="#E9C46A" stroke="#15334A" stroke-width="2"/>
-    <circle cx="145" cy="94" r="3.5" fill="#15334A"/>
-  </g>
-</svg>`;
-}
-
-// ---------------- MENU CARD ICON COMPOSITES ---------------- //
-
-function generateMenuSignalSvg() {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 140" width="220" height="140">
-  <g transform="translate(5, 5)">
-    <!-- Traffic Light Structure -->
-    <rect x="160" y="10" width="36" height="90" rx="10" fill="#2B2D42" stroke="#15334A" stroke-width="4"/>
-    <rect x="174" y="100" width="8" height="30" fill="#555" stroke="#15334A" stroke-width="3"/>
-    <!-- Red Light -->
-    <circle cx="178" cy="28" r="10" fill="#FF3B30" stroke="#15334A" stroke-width="2.5"/>
-    <!-- Yellow Light -->
-    <circle cx="178" cy="55" r="10" fill="#FFCC00" stroke="#15334A" stroke-width="2.5"/>
-    <!-- Green Light (Glowing) -->
-    <circle cx="178" cy="82" r="10" fill="#30D158" stroke="#15334A" stroke-width="2.5"/>
-    <circle cx="178" cy="82" r="15" fill="#30D158" opacity="0.35"/>
-
-    <!-- Fire Engine -->
-    <g transform="translate(0, 10) scale(0.82)">
-      ${generateFireEngine(false, false).replace(/<svg[^>]*>|<\/svg>/g, '')}
-    </g>
-  </g>
-</svg>`;
-}
-
-function generateMenuColorGarageSvg() {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 140" width="220" height="140">
-  <g transform="translate(5, 5)">
-    <!-- Blue Garage Arch -->
-    <path d="M 15 115 L 15 40 Q 105 12 195 40 L 195 115 Z" fill="#74C0FC" stroke="#15334A" stroke-width="4"/>
-    <path d="M 28 115 L 28 48 Q 105 25 182 48 L 182 115 Z" fill="#1971C2" stroke="#15334A" stroke-width="3"/>
-
-    <!-- Police Car Emerging -->
-    <g transform="translate(10, 24) scale(0.82)">
-      ${generatePoliceCar(false).replace(/<svg[^>]*>|<\/svg>/g, '')}
-    </g>
-  </g>
-</svg>`;
-}
-
-function generateMenuBigSmallSvg() {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 140" width="220" height="140">
-  <g transform="translate(5, 5)">
-    <!-- Dashed Box -->
-    <rect x="12" y="8" width="196" height="120" rx="16" fill="none" stroke="#0CA678" stroke-width="3.5" stroke-dasharray="8 6"/>
-    <!-- Big Dump Truck -->
-    <g transform="translate(15, 10) scale(0.65)">
-      ${generateDumpTruck(true).replace(/<svg[^>]*>|<\/svg>/g, '')}
-    </g>
-    <!-- Small Fire Engine -->
-    <g transform="translate(108, 60) scale(0.46)">
-      ${generateFireEngine(false, false).replace(/<svg[^>]*>|<\/svg>/g, '')}
-    </g>
-  </g>
-</svg>`;
-}
-
-function generateMenuTraceSvg() {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 140" width="220" height="140">
-  <g transform="translate(5, 5)">
-    <!-- Curved Winding Road -->
-    <path d="M 10 110 Q 60 10 100 60 T 190 10" fill="none" stroke="#5C677D" stroke-width="32" stroke-linecap="round"/>
-    <path d="M 10 110 Q 60 10 100 60 T 190 10" fill="none" stroke="#FFD166" stroke-width="4" stroke-dasharray="10 8" stroke-linecap="round"/>
-
-    <!-- Green Utility Truck Riding Road -->
-    <g transform="translate(42, 5) scale(0.72)">
-      ${generateGreenTruck(false).replace(/<svg[^>]*>|<\/svg>/g, '')}
-    </g>
-  </g>
-</svg>`;
-}
-
-function generateMenuCarWashSvg() {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 140" width="220" height="140">
-  <g transform="translate(5, 5)">
-    <!-- Dirty Fire Engine with Foam & Sponge -->
-    <g transform="translate(8, 12) scale(0.82)">
-      ${generateFireEngine(false, true).replace(/<svg[^>]*>|<\/svg>/g, '')}
-    </g>
-    <!-- Fluffy Bubbles -->
-    <circle cx="95" cy="35" r="14" fill="#FFFFFF" stroke="#0097A7" stroke-width="2.5"/>
-    <circle cx="115" cy="26" r="18" fill="#FFFFFF" stroke="#0097A7" stroke-width="2.5"/>
-    <circle cx="135" cy="36" r="12" fill="#FFFFFF" stroke="#0097A7" stroke-width="2.5"/>
-    <!-- Sponge -->
-    <rect x="120" y="10" width="36" height="22" rx="6" fill="#FFD166" stroke="#15334A" stroke-width="3" transform="rotate(-15 130 20)"/>
-  </g>
-</svg>`;
-}
-
-function generateMenuPuzzleSvg() {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 140" width="220" height="140">
-  <g transform="translate(5, 5)">
-    <!-- Fire Engine -->
-    <g transform="translate(8, 10) scale(0.85)">
-      ${generateFireEngine(false, false).replace(/<svg[^>]*>|<\/svg>/g, '')}
-    </g>
-    <!-- Puzzle Split Line Overlay -->
-    <path d="M 105 10 L 105 50 C 115 50 115 70 105 70 L 105 115" fill="none" stroke="#7048E8" stroke-width="4.5" stroke-linecap="round"/>
-  </g>
-</svg>`;
-}
-
-function generateMenuLightsSoundSvg() {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 140" width="220" height="140">
-  <g transform="translate(5, 5)">
-    <!-- Dark Night Background -->
-    <rect x="5" y="5" width="210" height="130" rx="22" fill="#2B2D42"/>
-    <!-- Light Beam -->
-    <polygon points="120,92 60,40 70,32 120,74" fill="#FFF3B0" opacity="0.5"/>
-    <!-- Moon & Stars -->
-    <circle cx="186" cy="28" r="10" fill="#FFE082"/>
-    <circle cx="172" cy="46" r="2.5" fill="#FFFFFF" opacity="0.8"/>
-    <circle cx="34" cy="24" r="2.5" fill="#FFFFFF" opacity="0.8"/>
-    <circle cx="52" cy="46" r="2" fill="#FFFFFF" opacity="0.7"/>
-    <!-- Siren Flash -->
-    <circle cx="102" cy="20" r="8" fill="#FF3B30" opacity="0.9"/>
-    <!-- Fire Engine -->
-    <g transform="translate(18, 30) scale(0.92)">
-      ${generateFireEngine(false, false).replace(/<svg[^>]*>|<\/svg>/g, '')}
-    </g>
-  </g>
-</svg>`;
-}
-
-function generateMenuLineUpSvg() {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 140" width="220" height="140">
-  <g transform="translate(5, 5)">
-    <!-- Ground -->
-    <rect x="10" y="96" width="200" height="26" rx="8" fill="#8BC34A" stroke="#15334A" stroke-width="3"/>
-    <!-- Track Line -->
-    <line x1="24" y1="112" x2="196" y2="112" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round"/>
-    <!-- Linked Train of Vehicles -->
-    <g transform="translate(8, 30) scale(0.42)">
-      ${generateFireEngine(false, false).replace(/<svg[^>]*>|<\/svg>/g, '')}
-    </g>
-    <g transform="translate(58, 30) scale(0.42)">
-      ${generatePoliceCar(false).replace(/<svg[^>]*>|<\/svg>/g, '')}
-    </g>
-    <g transform="translate(108, 30) scale(0.42)">
-      ${generateDumpTruck(false).replace(/<svg[^>]*>|<\/svg>/g, '')}
-    </g>
-    <g transform="translate(158, 30) scale(0.42)">
-      ${generateGreenTruck(false).replace(/<svg[^>]*>|<\/svg>/g, '')}
-    </g>
-  </g>
-</svg>`;
-}
-
-// ---------------- GARAGE / SIGNAL / WASH TOOL / PARKING SVGS ---------------- //
-
-function generateGarage(mainColor, doorColor) {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 180" width="200" height="180">
-  <!-- Ground Shadow -->
-  <ellipse cx="100" cy="176" rx="88" ry="6" fill="rgba(21, 51, 74, 0.18)" />
-
-  <!-- Arched Garage Body -->
-  <path d="M 16 176 L 16 64 Q 100 10 184 64 L 184 176 Z" fill="${mainColor}" stroke="#15334A" stroke-width="5" stroke-linejoin="round"/>
-
-  <!-- Door Opening -->
-  <path d="M 50 176 L 50 86 Q 100 46 150 86 L 150 176 Z" fill="${doorColor}" stroke="#15334A" stroke-width="4" stroke-linejoin="round"/>
-
-  <!-- Interior Floor -->
-  <rect x="54" y="148" width="92" height="28" fill="#FFFFFF" opacity="0.35"/>
-
-  <!-- Roof Highlight -->
-  <path d="M 30 58 Q 100 14 170 58" fill="none" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" opacity="0.55"/>
-
-  <!-- Side Trim -->
-  <rect x="16" y="118" width="7" height="58" rx="3.5" fill="#FFFFFF" opacity="0.35"/>
-  <rect x="177" y="118" width="7" height="58" rx="3.5" fill="#FFFFFF" opacity="0.35"/>
-</svg>`;
-}
-
-function generateSignal() {
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 380" width="200" height="380">
-  <!-- Pole -->
-  <rect x="91" y="270" width="18" height="110" rx="4" fill="#3D405B" stroke="#15334A" stroke-width="5"/>
-  <!-- Main Housing -->
-  <rect x="36" y="14" width="128" height="268" rx="36" fill="#2B2D42" stroke="#15334A" stroke-width="7"/>
-  <!-- Hoods -->
-  <path d="M 36 68 Q 100 30 164 68" fill="none" stroke="#15334A" stroke-width="8" stroke-linecap="round"/>
-  <path d="M 36 156 Q 100 118 164 156" fill="none" stroke="#15334A" stroke-width="8" stroke-linecap="round"/>
-  <path d="M 36 244 Q 100 206 164 244" fill="none" stroke="#15334A" stroke-width="8" stroke-linecap="round"/>
-  <!-- Dark Lamp Holders -->
-  <circle cx="100" cy="72" r="34" fill="#1C1D2B" stroke="#15334A" stroke-width="4"/>
-  <circle cx="100" cy="154" r="34" fill="#1C1D2B" stroke="#15334A" stroke-width="4"/>
-  <circle cx="100" cy="236" r="34" fill="#1C1D2B" stroke="#15334A" stroke-width="4"/>
-  <!-- Lens Rims -->
-  <circle cx="100" cy="72" r="34" fill="none" stroke="#4A4E69" stroke-width="3"/>
-  <circle cx="100" cy="154" r="34" fill="none" stroke="#4A4E69" stroke-width="3"/>
-  <circle cx="100" cy="236" r="34" fill="none" stroke="#4A4E69" stroke-width="3"/>
-</svg>`;
-}
 
 function generateWashSponge() {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300" width="300" height="300">
@@ -608,43 +333,6 @@ function generateParking(isBig) {
 </svg>`;
 }
 
-const outDir = path.join(__dirname, '..', 'src', 'assets');
-if (!fs.existsSync(outDir)) fs.mkdirSync(outDir, { recursive: true });
-
-// Generate All Vehicle SVGs
-fs.writeFileSync(path.join(outDir, 'car_red.svg'), generateFireEngine(false, false));
-fs.writeFileSync(path.join(outDir, 'car_red_big.svg'), generateFireEngine(true, false));
-
-fs.writeFileSync(path.join(outDir, 'car_blue.svg'), generatePoliceCar(false));
-fs.writeFileSync(path.join(outDir, 'car_blue_big.svg'), generatePoliceCar(true));
-
-fs.writeFileSync(path.join(outDir, 'car_yellow.svg'), generateDumpTruck(false));
-fs.writeFileSync(path.join(outDir, 'car_yellow_big.svg'), generateDumpTruck(true));
-
-fs.writeFileSync(path.join(outDir, 'car_green.svg'), generateGreenTruck(false));
-fs.writeFileSync(path.join(outDir, 'car_green_big.svg'), generateGreenTruck(true));
-
-fs.writeFileSync(path.join(outDir, 'car_dirty.svg'), generateFireEngine(false, true));
-
-// Generate Menu Activity Card Icon SVGs
-fs.writeFileSync(path.join(outDir, 'menu_signal.svg'), generateMenuSignalSvg());
-fs.writeFileSync(path.join(outDir, 'menu_color-garage.svg'), generateMenuColorGarageSvg());
-fs.writeFileSync(path.join(outDir, 'menu_big-small.svg'), generateMenuBigSmallSvg());
-fs.writeFileSync(path.join(outDir, 'menu_trace.svg'), generateMenuTraceSvg());
-fs.writeFileSync(path.join(outDir, 'menu_car-wash.svg'), generateMenuCarWashSvg());
-fs.writeFileSync(path.join(outDir, 'menu_puzzle.svg'), generateMenuPuzzleSvg());
-fs.writeFileSync(path.join(outDir, 'menu_lights-sound.svg'), generateMenuLightsSoundSvg());
-fs.writeFileSync(path.join(outDir, 'menu_line-up.svg'), generateMenuLineUpSvg());
-
-// Generate Garages (color matched to the SVG cars)
-fs.writeFileSync(path.join(outDir, 'garage_red.svg'), generateGarage('#FF5252', '#C62828'));
-fs.writeFileSync(path.join(outDir, 'garage_blue.svg'), generateGarage('#448AFF', '#1565C0'));
-fs.writeFileSync(path.join(outDir, 'garage_yellow.svg'), generateGarage('#FFD740', '#F9A825'));
-fs.writeFileSync(path.join(outDir, 'garage_green.svg'), generateGarage('#69F0AE', '#2E7D32'));
-
-// Generate Traffic Signal
-fs.writeFileSync(path.join(outDir, 'signal.svg'), generateSignal());
-
 // Generate Wash Tools
 fs.writeFileSync(path.join(outDir, 'wash_sponge.svg'), generateWashSponge());
 fs.writeFileSync(path.join(outDir, 'wash_foam.svg'), generateWashFoam());
@@ -654,5 +342,3 @@ fs.writeFileSync(path.join(outDir, 'wash_towel.svg'), generateWashTowel());
 // Generate Parking Spaces
 fs.writeFileSync(path.join(outDir, 'parking_big.svg'), generateParking(true));
 fs.writeFileSync(path.join(outDir, 'parking_small.svg'), generateParking(false));
-
-console.log('Ultra Cute Anime-Style Character Eyes & Vehicles generated successfully!');

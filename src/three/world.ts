@@ -20,7 +20,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  PCFSoftShadowMap,
+  PCFShadowMap,
   PerspectiveCamera,
   PlaneGeometry,
   Quaternion,
@@ -110,10 +110,10 @@ function terrainHeight(x: number, z: number): number {
 
 const PRESETS = {
   drive: { position: [0, 6.4, 16.2], target: [0, 0.7, -1.5] },
-  garage: { position: [0, 7.8, 10.8], target: [0, 0.8, -1.5] },
-  size: { position: [0, 7.6, 11.0], target: [0, 0.9, -1.3] },
+  garage: { position: [0, 8.5, 12.7], target: [0, 0.8, 0] },
+  size: { position: [0, 9, 14], target: [0, 0.8, -1] },
   pool: { position: [0, 9.2, 14.6], target: [0, 1.1, -1.4] },
-  train: { position: [0, 6.8, 11.6], target: [0, 1.0, -1.8] },
+  train: { position: [0, 7.2, 12.7], target: [0, 1.0, -0.6] },
 } as const;
 
 export class ThreeWorld implements World3D {
@@ -135,7 +135,7 @@ export class ThreeWorld implements World3D {
   private readonly tmpMatrix = new Matrix4();
   private readonly tmpQuaternion = new Quaternion();
   private readonly tmpEuler = new Euler();
-  private animationId = 0;
+  private animationId: number | null = null;
   private lastTime = performance.now();
   private disposed = false;
   private contextLost = false;
@@ -148,7 +148,7 @@ export class ThreeWorld implements World3D {
   private readonly reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   private qualityStep = 0;
   private qualitySampleFrames = 0;
-  private qualitySampleStart = performance.now();
+  private qualitySampleStart = 0;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -157,7 +157,7 @@ export class ThreeWorld implements World3D {
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = PCFSoftShadowMap;
+    this.renderer.shadowMap.type = PCFShadowMap;
     this.canvas.className = 'three-world__canvas';
     this.canvas.style.touchAction = 'none';
     this.camera.far = 420;
@@ -194,7 +194,6 @@ export class ThreeWorld implements World3D {
     this.canvas.addEventListener('webglcontextlost', this.handleContextLost);
     this.canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
     window.addEventListener('resize', this.handleResize);
-    this.animationId = requestAnimationFrame(this.tick);
   }
 
   add(...objects: Parameters<World3D['add']>): void {
@@ -217,6 +216,7 @@ export class ThreeWorld implements World3D {
 
   onUpdate(handler: FrameHandler): () => void {
     this.frameHandlers.add(handler);
+    this.requestFrame();
     return () => this.frameHandlers.delete(handler);
   }
 
@@ -226,7 +226,7 @@ export class ThreeWorld implements World3D {
   }
 
   setCameraPreset(preset: CameraPresetName): void {
-    if (this.reducedMotion) {
+    if (this.reducedMotion || preset === this.cameraPreset) {
       this.cameraPreset = preset;
       this.cameraTransition = 0;
       this.applyCamera(true);
@@ -244,12 +244,13 @@ export class ThreeWorld implements World3D {
     this.camera.aspect = this.container.clientWidth / this.container.clientHeight;
     this.camera.updateProjectionMatrix();
     this.applyCamera(false);
+    this.requestFrame();
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    cancelAnimationFrame(this.animationId);
+    if (this.animationId !== null) cancelAnimationFrame(this.animationId);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
     this.canvas.removeEventListener('webglcontextlost', this.handleContextLost);
     this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
@@ -871,7 +872,7 @@ export class ThreeWorld implements World3D {
 
   private applyCamera(instant: boolean): void {
     const preset = PRESETS[this.cameraPreset];
-    const aspectScale = Math.max(0.66, Math.min(1.28, 1.58 / this.camera.aspect));
+    const aspectScale = Math.max(1, Math.min(1.28, 1.58 / this.camera.aspect));
     const [x, y, z] = preset.position;
     const nextZ = z * aspectScale;
     const target: Vec3 = [preset.target[0]!, preset.target[1]!, preset.target[2]!];
@@ -913,35 +914,44 @@ export class ThreeWorld implements World3D {
 
   private handleResize = (): void => this.resizeToContainer();
 
+  requestFrame(): void {
+    if (this.disposed || this.contextLost || this.animationId !== null) return;
+    this.animationId = requestAnimationFrame(this.tick);
+  }
+
   private tick = (time: number): void => {
-    if (this.disposed) return;
-    if (this.contextLost) {
-      this.animationId = requestAnimationFrame(this.tick);
-      return;
-    }
+    this.animationId = null;
+    if (this.disposed || this.contextLost) return;
     const delta = Math.min(0.05, (time - this.lastTime) / 1000);
     this.lastTime = time;
     const elapsed = time / 1000;
     this.updateAmbient(elapsed, delta);
-    for (const handler of [...this.frameHandlers]) handler(delta, elapsed);
+    let animate = this.cameraTransition > 0;
+    for (const handler of [...this.frameHandlers]) {
+      if (handler(delta, elapsed) !== false) animate = true;
+    }
     this.renderer.render(this.scene, this.camera);
-    this.updateAdaptiveQuality(time);
-    this.animationId = requestAnimationFrame(this.tick);
+    if (animate) {
+      this.updateAdaptiveQuality(time);
+      this.requestFrame();
+    } else {
+      // Time spent waiting for a touch says nothing about rendering speed.
+      this.qualitySampleFrames = 0;
+    }
   };
 
   private updateAdaptiveQuality(time: number): void {
     if (this.contextLost) return;
+    if (!this.qualitySampleFrames) this.qualitySampleStart = time;
     this.qualitySampleFrames += 1;
     const elapsed = time - this.qualitySampleStart;
     if (elapsed < 2200) return;
     const fps = this.qualitySampleFrames * 1000 / elapsed;
     this.qualitySampleFrames = 0;
-    this.qualitySampleStart = time;
     if (fps >= 40 || this.qualityStep >= 2) return;
     this.qualityStep += 1;
     const ratio = this.qualityStep === 1 ? 1.25 : 1;
-    this.renderer.setPixelRatio(ratio);
-    this.renderer.setSize(this.container.clientWidth, this.container.clientHeight, false);
+    if (ratio < this.renderer.getPixelRatio()) this.renderer.setPixelRatio(ratio);
     if (this.qualityStep === 2) {
       this.renderer.shadowMap.enabled = false;
       this.sunLight.castShadow = false;
@@ -959,7 +969,7 @@ export class ThreeWorld implements World3D {
       this.cameraTransition = Math.max(0, this.cameraTransition - delta * 1.6);
       const t = 1 - this.cameraTransition;
       const preset = PRESETS[this.cameraPreset];
-      const aspectScale = Math.max(0.66, Math.min(1.28, 1.58 / this.camera.aspect));
+      const aspectScale = Math.max(1, Math.min(1.28, 1.58 / this.camera.aspect));
       const from = this.previousCameraPosition;
       const to: Vec3 = [preset.position[0]!, preset.position[1]!, preset.position[2]! * aspectScale];
       this.camera.position.set(

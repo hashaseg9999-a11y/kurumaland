@@ -7,6 +7,8 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   PointLight,
+  Shape,
+  ShapeGeometry,
   SphereGeometry,
   TorusGeometry,
 } from 'three';
@@ -16,7 +18,6 @@ import type { EmergencyVehicleType } from './contracts';
 export interface EmergencyVehicleParts {
   group: Group;
   beacon: PointLight;
-  beaconAssembly: Group;
   leftLamp: Mesh<CylinderGeometry, MeshStandardMaterial>;
   rightLamp: Mesh<CylinderGeometry, MeshStandardMaterial>;
   beaconColors: [string, string];
@@ -30,7 +31,6 @@ interface VehicleSpec {
   wheelRimColor: string;
   beaconColors: [string, string];
   ladder: boolean;
-  cross: boolean;
   stripe: 'horizontal' | 'diagonal' | 'none';
   sirenShape: 'dome' | 'bar';
 }
@@ -44,7 +44,6 @@ const SPECS: Record<EmergencyVehicleType, VehicleSpec> = {
     wheelRimColor: '#cfd8dc',
     beaconColors: ['#ff1744', '#ffffff'],
     ladder: true,
-    cross: false,
     stripe: 'horizontal',
     sirenShape: 'dome',
   },
@@ -56,7 +55,6 @@ const SPECS: Record<EmergencyVehicleType, VehicleSpec> = {
     wheelRimColor: '#eceff1',
     beaconColors: ['#ff1744', '#2979ff'],
     ladder: false,
-    cross: true,
     stripe: 'diagonal',
     sirenShape: 'bar',
   },
@@ -68,7 +66,6 @@ const SPECS: Record<EmergencyVehicleType, VehicleSpec> = {
     wheelRimColor: '#90a4ae',
     beaconColors: ['#ff1744', '#2979ff'],
     ladder: false,
-    cross: false,
     stripe: 'horizontal',
     sirenShape: 'bar',
   },
@@ -125,6 +122,75 @@ function createWheelArch(): Mesh<TorusGeometry, MeshStandardMaterial> {
   );
   arch.rotation.y = Math.PI / 2;
   return arch;
+}
+
+// The driving camera looks at the back. Keep each toy identifiable at a
+// distance by giving it a different outline, window layout and equipment.
+function addRearDetails(group: Group, type: EmergencyVehicleType): void {
+  const dark = new MeshStandardMaterial({ color: '#17344b', roughness: 0.38 });
+  const white = new MeshStandardMaterial({ color: '#f8fbff' });
+  const gold = new MeshStandardMaterial({ color: '#ffb621', emissive: '#f09000', emissiveIntensity: 0.28 });
+  const panel = (material: MeshStandardMaterial, x: number, y: number, z: number,
+    width: number, height: number, depth: number, radius = 0.025): Mesh => {
+    const mesh = new Mesh(new RoundedBoxGeometry(width, height, depth, 1, radius), material);
+    mesh.position.set(x, y, z);
+    group.add(mesh);
+    return mesh;
+  };
+
+  // The plate and reflectors have no lettering, even on the largest screen.
+  panel(dark, 0, 0.85, -1.56, 0.58, 0.29, 0.08, 0.04);
+  panel(gold, 0, 0.85, -1.61, 0.47, 0.19, 0.05);
+  for (const side of [-1, 1]) panel(white, side * 0.6, 0.53, -1.67, 0.22, 0.065, 0.04);
+
+  if (type === 'fire-truck') {
+    const red = new MeshStandardMaterial({ color: '#ed3029' });
+    panel(red, 0, 1.59, -1.04, 1.54, 1.17, 0.91, 0.11);
+    panel(dark, 0, 1.59, -1.51, 1.31, 0.91, 0.08, 0.04);
+    // Coiled hose beside the climbing ladder.
+    for (const radius of [0.29, 0.16]) {
+      const coil = new Mesh(new TorusGeometry(radius, 0.066, 8, 24), gold);
+      coil.position.set(-0.25, 1.58, -1.59);
+      group.add(coil);
+    }
+    for (const x of [0.2, 0.56]) panel(white, x, 1.65, -1.6, 0.065, 1.04, 0.085);
+    for (let i = 0; i < 5; i++) panel(white, 0.38, 1.25 + 0.2 * i, -1.6, 0.37, 0.055, 0.065);
+    return;
+  }
+
+  const ambulance = type === 'ambulance';
+  const glass = new MeshStandardMaterial({ color: '#5dc7e1', emissive: '#005582', emissiveIntensity: 0.5 });
+  const accent = ambulance ? new MeshStandardMaterial({ color: '#e52b42' }) : gold;
+  if (ambulance) {
+    panel(white, 0, 1.59, -1.04, 1.54, 1.28, 0.91, 0.11);
+    panel(accent, 0, 1.24, -1.49, 1.51, 0.14, 0.055);
+    panel(white, 0, 1.29, -1.54, 0.57, 0.42, 0.07, 0.04);
+  }
+  const paneWidth = ambulance ? 0.6 : 1.22;
+  const y = ambulance ? 1.79 : 1.55;
+  const z = ambulance ? -1.5 : -1.27;
+  for (const x of ambulance ? [-0.34, 0.34] : [0]) {
+    panel(dark, x, y, z, paneWidth, 0.52, 0.1, 0.05);
+    panel(glass, x, y, z - 0.05, paneWidth - 0.1, 0.42, 0.06, 0.03);
+    panel(white, x + paneWidth * 0.2, y, z - 0.085, 0.065, 0.34, 0.025).rotation.z = 0.48;
+  }
+  const badge = new Shape();
+  if (ambulance) {
+    badge.moveTo(0, -0.17);
+    badge.bezierCurveTo(0.35, 0.04, 0.13, 0.24, 0, 0.09);
+    badge.bezierCurveTo(-0.13, 0.24, -0.35, 0.04, 0, -0.17);
+  } else {
+    badge.moveTo(0, 0.27);
+    for (let i = 1; i < 10; i++) {
+      const angle = i * Math.PI / 5;
+      const r = i % 2 ? 0.13 : 0.27;
+      badge.lineTo(Math.sin(angle) * r, Math.cos(angle) * r);
+    }
+  }
+  const emblem = new Mesh(new ShapeGeometry(badge), accent);
+  emblem.rotation.y = Math.PI;
+  emblem.position.set(0, ambulance ? 1.29 : 1.55, ambulance ? -1.59 : -1.37);
+  group.add(emblem);
 }
 
 export function createEmergencyVehicle(type: EmergencyVehicleType): EmergencyVehicleParts {
@@ -287,18 +353,7 @@ export function createEmergencyVehicle(type: EmergencyVehicleType): EmergencyVeh
     group.add(stripe);
   }
 
-  if (spec.cross) {
-    const barGeometry = new BoxGeometry(0.05, 0.5, 0.76);
-    const crossMaterial = new MeshStandardMaterial({ color: '#e53935', roughness: 0.3 });
-    for (const side of [-0.82, 0.82]) {
-      const barH = new Mesh(barGeometry, crossMaterial);
-      barH.position.set(side!, 1.42, 0.15);
-      const barV = new Mesh(barGeometry, crossMaterial);
-      barV.position.set(side!, 1.42, 0.15);
-      barV.rotation.y = Math.PI / 2;
-      group.add(barH, barV);
-    }
-  }
+  addRearDetails(group, type);
 
   if (spec.ladder) {
     const railGeometry = new RoundedBoxGeometry(0.09, 0.09, 2.5, 2, 0.03);
@@ -371,10 +426,10 @@ export function createEmergencyVehicle(type: EmergencyVehicleType): EmergencyVeh
   rightLampCap.position.set(0.24, 2.62, -0.18);
   beaconAssembly.add(leftLamp, rightLamp, leftLampCap, rightLampCap);
 
-  const beaconHousingGeometry = new RoundedBoxGeometry(0.84, 0.35, 0.31, 2, 0.07);
+  const beaconHousingGeometry = new RoundedBoxGeometry(0.88, 0.13, 0.33, 2, 0.05);
   const beaconHousingMaterial = darkDetailMaterial;
   const beaconHousing = new Mesh(beaconHousingGeometry, beaconHousingMaterial);
-  beaconHousing.position.set(0, 2.48, -0.18);
+  beaconHousing.position.set(0, 2.41, -0.18);
   beaconAssembly.add(beaconHousing);
 
   if (spec.sirenShape === 'dome') {
@@ -479,7 +534,6 @@ export function createEmergencyVehicle(type: EmergencyVehicleType): EmergencyVeh
   return {
     group,
     beacon,
-    beaconAssembly,
     leftLamp,
     rightLamp,
     beaconColors: [...spec.beaconColors] as [string, string],
