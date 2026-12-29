@@ -6,6 +6,10 @@
   touch-action: none;
 }
 
+.three-world__view {
+  position: absolute;
+  inset: 0 0 calc(clamp(80px, 12vh, 98px) + max(14px, env(safe-area-inset-bottom)));
+}
 .three-world__canvas,
 .three-world canvas {
   position: absolute;
@@ -52,14 +56,18 @@
   font-weight: 700;
   font-size: clamp(15px, 2vw, 19px);
   pointer-events: auto;
-  max-width: min(92vw, 680px);
+  width: max-content;
+  max-width: min(calc(100% - 196px), 680px);
   text-align: center;
 }
 
 .three-world__tab {
   min-width: 82px;
-  min-height: 44px;
-  padding: 12px 16px;
+  width: clamp(82px, 14vw, 130px);
+  height: clamp(80px, 12vh, 98px);
+  padding: 0;
+  overflow: hidden;
+  cursor: pointer;
   border: 3px solid rgb(255 255 255 / 92%);
   border-radius: 22px;
   background: rgb(255 255 255 / 90%);
@@ -70,12 +78,34 @@
   text-shadow: 0 1px 0 rgb(255 255 255 / 35%);
 }
 
+.three-world__tab img { width: 100%; height: 100%; object-fit: cover; }
+.three-world__overlay .three-world__hint { pointer-events: none; }
+@media (max-height: 510px) {
+  .three-world__tabs { bottom: max(6px, env(safe-area-inset-bottom)); }
+  .three-world__tab { border-radius: 14px; }
+  /* Preserve the whole garage roof and rear row on short screens. */
+  .three-world__overlay .three-game-hud {
+    top: calc(max(12px, env(safe-area-inset-top)) + 74px);
+    left: max(12px, env(safe-area-inset-left));
+    transform: none;
+    padding: 2px 7px;
+  }
+  .three-world__overlay [data-game-hud-v2] .three-game-hud__progress {
+    gap: 4px;
+    padding: 0;
+    justify-content: center;
+    min-width: 20px;
+  }
+  .three-world__overlay [data-game-hud-v2] .three-game-hud__dot { width: 10px; height: 10px; }
+  .activity-stage .three-world__overlay .three-world__hint { top: 7px; padding: 4px 13px; }
+}
+
 .three-world canvas.is-context-lost {
   visibility: hidden;
 }
 
-.three-world.is-context-lost::after {
-  content: "画面を復帰しています…";
+.three-world:has(.is-context-lost)::after {
+  content: attr(data-restore);
   position: absolute;
   top: 50%;
   left: 50%;
@@ -89,7 +119,8 @@
 }
 
 .three-world__tab.is-active {
-  background: #58c4ff;
+  background: #ffd466;
+  border-color: #ffcf43;
   color: white;
   transform: scale(1.04);
 }
@@ -100,7 +131,7 @@
 
 .three-game-hud {
   position: absolute;
-  top: calc(max(16px, env(safe-area-inset-top)) + 52px);
+  top: calc(max(16px, env(safe-area-inset-top)) + 60px);
   left: 50%;
   transform: translateX(-50%);
   display: flex;
@@ -115,6 +146,9 @@
   z-index: 12;
 }
 
+.three-game-hud:has(.three-game-hud__progress[hidden]) {
+  display: none;
+}
 .three-game-hud__progress {
   display: inline-flex;
   align-items: center;
@@ -148,24 +182,7 @@
   background: #43a047;
 }
 
-.three-game-hud__celebrate {
-  position: absolute;
-  top: -44px;
-  left: 50%;
-  transform: translateX(-50%) scale(0.6);
-  padding: 6px 18px;
-  border-radius: 16px;
-  background: #ffca28;
+.three-world__hint.is-complete {
+  background: #ffda58;
   color: #3e2723;
-  font-weight: 800;
-  font-size: clamp(14px, 2vw, 20px);
-  white-space: nowrap;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.25s, transform 0.25s;
-}
-
-.three-game-hud__celebrate.is-visible {
-  opacity: 1;
-  transform: translateX(-50%) scale(1);
 }

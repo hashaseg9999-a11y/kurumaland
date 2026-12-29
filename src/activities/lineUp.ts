@@ -5,15 +5,14 @@ import carRed from '../assets/car_red.svg';
 import carYellow from '../assets/car_yellow.svg';
 import menuIcon from '../assets/menu_line-up.svg';
 import type { Activity, ActivityContext } from '../core/activity';
-import { getI18nText } from '../core/i18n';
+import { setPrompt, bindLanguage, getI18nText } from '../core/i18n';
 import { ParticleSystem } from '../core/particles';
-import type { VocabKey } from '../core/vocab';
+import { VOCAB, type VocabKey } from '../core/vocab';
 
 interface TrainCar {
   id: string;
   car: string;
-  nameJa: string;
-  countVocab: VocabKey;
+  vocab: VocabKey;
 }
 
 interface DragState {
@@ -28,10 +27,10 @@ interface DragState {
 }
 
 const TRAIN_CARS: readonly TrainCar[] = [
-  { id: 'red', car: carRed, nameJa: 'しょうぼうしゃ', countVocab: 'count1' },
-  { id: 'blue', car: carBlue, nameJa: 'パトカー', countVocab: 'count2' },
-  { id: 'yellow', car: carYellow, nameJa: 'ダンプカー', countVocab: 'count3' },
-  { id: 'green', car: carGreen, nameJa: 'トラック', countVocab: 'count4' },
+  { id: 'red', car: carRed, vocab: 'fireTruck' },
+  { id: 'blue', car: carBlue, vocab: 'policeCar' },
+  { id: 'yellow', car: carYellow, vocab: 'dumpTruck' },
+  { id: 'green', car: carGreen, vocab: 'cargoTruck' },
 ];
 
 const TRAIN_LENGTH = 4;
@@ -74,14 +73,14 @@ const STYLES = `
 
   .line-up-activity__cars {
     position: absolute;
-    top: max(100px, calc(env(safe-area-inset-top) + 88px));
+    top: max(96px, 19vh, calc(env(safe-area-inset-top) + 94px));
     left: 0;
     right: 0;
     display: flex;
     align-items: center;
     justify-content: space-evenly;
     gap: clamp(16px, 4vw, 48px);
-    height: clamp(120px, 20vh, 180px);
+    height: clamp(80px, 20vh, 180px);
   }
 
   .line-up-activity__car {
@@ -99,7 +98,7 @@ const STYLES = `
     touch-action: none;
     transform-origin: center;
     will-change: transform;
-    transition: transform 180ms ease, filter 180ms ease;
+    transition: filter 180ms ease;
   }
 
   .line-up-activity__car img {
@@ -173,7 +172,16 @@ const STYLES = `
     pointer-events: none;
   }
 
-  .line-up-activity__slot.is-engine .slot-number-badge {
+  .line-up-activity__slot.is-next {
+    background: #fff4cbe8;
+    animation: next-platform 1.5s ease-in-out 3;
+    border-color: #ed9931;
+    border-style: solid;
+  }
+  @keyframes next-platform {
+    50% { box-shadow: 0 0 0 6px #fff9c9c9; background: #ffe198; }
+  }
+  .line-up-activity__slot.is-next .slot-number-badge {
     background: #f57f17;
   }
 
@@ -184,11 +192,12 @@ const STYLES = `
   }
 
   /* Train Coupler Link between connected cars */
-  .line-up-coupler {
+  .line-up-activity__slot.is-connected:has(+ .is-connected)::after {
+    content: '';
     position: absolute;
-    right: -16px;
+    right: -32px;
     top: 50%;
-    width: 24px;
+    width: 36px;
     height: 10px;
     transform: translateY(-50%);
     background: #455a64;
@@ -238,7 +247,7 @@ class LineUpActivity implements Activity {
     const item = TRAIN_CARS.find((c) => c.id === carId);
     if (item && this.banner) {
       const currentLang = this.context.speech.getLanguage();
-      this.banner.textContent = `🚃 ${getI18nText('lineUpConnectCar', currentLang)}`;
+      setPrompt(this.banner, 'lineUpConnectCar', currentLang);
     }
 
     this.dragState = {
@@ -272,22 +281,17 @@ class LineUpActivity implements Activity {
     this.releasePointer(drag);
     this.dragState = null;
 
-    if (!drag.moved) {
-      this.context?.speech.speak('car');
-      this.bounceCar(drag);
+    // The order in which the child chooses cars defines the train.
+    // Any free platform accepts a drop. The coupler draws the car into line.
+    const next = this.occupiedSlots.size;
+    const target = this.slots[next];
+    const onTrack = this.slots.some(slot => this.isInsideExpandedTarget(drag, slot));
+    if (target && (!drag.moved || onTrack)) {
+      this.connectCar(drag, target, next);
       return;
     }
 
-    // 次に繋ぐべきスロットを探す（左から順に繋ぐ）
-    const nextSlotIndex = this.occupiedSlots.size;
-    const targetSlot = this.slots[nextSlotIndex];
-
-    if (targetSlot && this.isInsideExpandedTarget(drag, targetSlot)) {
-      this.connectCar(drag, targetSlot, nextSlotIndex);
-      return;
-    }
-
-    this.returnCar(drag, false);
+    this.returnCar(drag);
   };
 
   private readonly handlePointerCancel = (event: PointerEvent): void => {
@@ -296,7 +300,7 @@ class LineUpActivity implements Activity {
 
     this.releasePointer(drag);
     this.dragState = null;
-    this.returnCar(drag, false);
+    this.returnCar(drag);
   };
 
   mount(context: ActivityContext): void {
@@ -315,19 +319,19 @@ class LineUpActivity implements Activity {
     const currentLang = context.speech.getLanguage();
     const banner = document.createElement('div');
     banner.className = 'line-up-activity__banner';
-    banner.textContent = `🚂 ${getI18nText('lineUpHint', currentLang)}`;
+    setPrompt(banner, 'lineUpHint', currentLang);
     this.banner = banner;
 
     const carsArea = document.createElement('div');
     carsArea.className = 'line-up-activity__cars';
-    carsArea.setAttribute('aria-label', 'くるまを ならべて れっしゃにしよう');
+    bindLanguage(carsArea, currentLang, lang => carsArea.setAttribute('aria-label', getI18nText('lineUpHint', lang)));
 
     for (const item of TRAIN_CARS) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'line-up-activity__car';
       button.dataset.carId = item.id;
-      button.setAttribute('aria-label', item.nameJa);
+      bindLanguage(button, currentLang, lang => button.setAttribute('aria-label', VOCAB[item.vocab][lang]));
 
       const car = document.createElement('img');
       car.src = item.car;
@@ -345,7 +349,7 @@ class LineUpActivity implements Activity {
     for (let index = 0; index < TRAIN_LENGTH; index += 1) {
       const slot = document.createElement('div');
       slot.className = 'line-up-activity__slot';
-      if (index === 0) slot.classList.add('is-engine');
+      if (index === 0) slot.classList.add('is-next');
 
       const numBadge = document.createElement('span');
       numBadge.className = 'slot-number-badge';
@@ -368,6 +372,17 @@ class LineUpActivity implements Activity {
     this.particles = new ParticleSystem(board);
     this.layoutSlots();
     this.layoutCars();
+
+    window.addEventListener('resize', () => {
+      if (this.roundFinishing) return;
+      this.layoutSlots();
+      this.connected.forEach((id, i) => {
+        const car = this.carButtons.get(id)!;
+        this.cancelCarAnimation(car);
+        car.style.transform = '';
+        car.style.transform = this.positionAtSlot(car, this.slots[i]!);
+      });
+    }, { signal: this.listeners.signal });
 
     context.speech.speak('connect');
   }
@@ -424,22 +439,15 @@ class LineUpActivity implements Activity {
     const area = this.board?.querySelector<HTMLElement>('.line-up-activity__cars');
     if (!area) return;
 
-    const areaWidth = area.clientWidth;
     const count = TRAIN_CARS.length;
-    const positions: number[] = [];
-
-    for (let index = 0; index < count; index += 1) {
-      const jittered = (index + 0.5) / count;
-      positions.push(clampNumber(areaWidth * jittered + jitterNumber(12), 45, areaWidth - 45));
-    }
-
+    const positions = TRAIN_CARS.map((_, index) => (index + 0.5) * 100 / count);
     positions.sort(() => Math.random() - 0.5);
 
     this.carButtons.forEach((button, carId) => {
       const index = TRAIN_CARS.findIndex((car) => car.id === carId);
       button.style.position = 'absolute';
-      button.style.left = `${positions[index]}px`;
-      button.style.transform = 'translateX(-50%)';
+      button.style.left = `${positions[index]}%`;
+      button.style.translate = '-50% 0';
     });
   }
 
@@ -458,6 +466,14 @@ class LineUpActivity implements Activity {
     );
   }
 
+  private positionAtSlot(car: HTMLElement, slot: HTMLElement): string {
+    const from = car.getBoundingClientRect();
+    const to = slot.getBoundingClientRect();
+    const dx = to.left + (to.width - from.width) / 2 - from.left;
+    const dy = to.top + (to.height - from.height) / 2 - from.top;
+    return `translate(${dx}px, ${dy}px) scale(.95)`;
+  }
+
   private connectCar(drag: DragState, slot: HTMLElement, slotIndex: number): void {
     if (!this.context || !this.board) return;
 
@@ -468,40 +484,32 @@ class LineUpActivity implements Activity {
     this.occupiedSlots.add(slotIndex);
     this.connected.push(drag.carId);
 
-    const originalRect = drag.button.getBoundingClientRect();
-    const slotRect = slot.getBoundingClientRect();
-    const currentTransform = `translate3d(${drag.deltaX}px, ${drag.deltaY}px, 0) scale(1.14)`;
-    const targetX =
-      slotRect.left + slotRect.width / 2 -
-      (originalRect.left - drag.deltaX + originalRect.width / 2);
-    const targetY =
-      slotRect.top + slotRect.height / 2 -
-      (originalRect.top - drag.deltaY + originalRect.height / 2);
-    const targetTransform = `translate3d(${targetX}px, ${targetY}px, 0) scale(0.95)`;
+    slot.classList.remove('is-next');
+    this.slots[slotIndex + 1]?.classList.add('is-next');
+    const currentTransform = drag.button.style.transform || 'none';
+    drag.button.style.transform = '';
+    const targetTransform = this.positionAtSlot(drag.button, slot);
+    drag.button.style.transform = targetTransform;
 
     const animation = drag.button.animate(
       [
         { transform: currentTransform },
         { transform: targetTransform },
       ],
-      { duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'forwards' },
+      { duration: 380, easing: 'cubic-bezier(.2,.8,.2,1)' },
     );
-    this.trackAnimation(animation, drag.button, () => {
-      drag.button.style.transform = targetTransform;
-      animation.cancel();
-    });
+    this.trackAnimation(animation, drag.button);
 
     // 数の数唱音（1, 2, 3, 4）
     const countVocabs: VocabKey[] = ['count1', 'count2', 'count3', 'count4'];
     const currentCountVocab = countVocabs[slotIndex] ?? 'count1';
 
-    this.context.sfx.play('snap');
-    this.context.sfx.playScale(slotIndex * 2);
+    this.context.sfx.play('chime');
     this.context.speech.speak(currentCountVocab);
 
     if (this.banner) {
       const currentLang = this.context.speech.getLanguage();
-      this.banner.textContent = `✨ ${slotIndex + 1} ${getI18nText('lineUpConnected', currentLang)}`;
+      setPrompt(this.banner, 'lineUpConnected', currentLang);
     }
 
     this.sparkleAt(slot);
@@ -515,13 +523,12 @@ class LineUpActivity implements Activity {
     if (!this.context || !this.board || this.roundFinishing) return;
 
     this.roundFinishing = true;
-    this.context.notifyTaskComplete();
-    this.context.sfx.play('fanfare');
+    this.particles?.emitCelebration(this.board.clientWidth * .5, this.board.clientHeight * .64);
     this.context.speech.speak('depart');
 
     if (this.banner) {
       const currentLang = this.context.speech.getLanguage();
-      this.banner.textContent = `🎉 ${getI18nText('lineUpAllAboard', currentLang)}`;
+      setPrompt(this.banner, 'lineUpAllAboard', currentLang);
     }
 
     const connectedButtons = this.connected
@@ -544,22 +551,15 @@ class LineUpActivity implements Activity {
             { transform: `${base} translateX(0)` },
             { transform: `${base} translateX(${travel}px)` },
           ],
-          { duration: 1800, easing: 'cubic-bezier(0.45, 0, 0.55, 1)', fill: 'forwards' },
+          { duration: 1200, easing: 'cubic-bezier(0.45, 0, 0.55, 1)', fill: 'forwards' },
         );
         this.trackAnimation(animation, button);
       }
-    }, 1000);
-
+    }, 300);
     this.schedule(() => {
-      this.context?.sfx.play('applause');
-      if (this.particles && this.board) {
-        const rect = this.board.getBoundingClientRect();
-        this.particles.emitCelebration(rect.width / 2, rect.height / 2);
-        this.particles.emitFlowers(rect.width / 2, rect.height / 2, 14);
-      }
-    }, 1600);
-
-    this.schedule(() => this.startNewRound(), 3000);
+      this.context?.notifyTaskComplete();
+      this.startNewRound();
+    }, 1640);
   }
 
   private startNewRound(): void {
@@ -569,7 +569,7 @@ class LineUpActivity implements Activity {
 
     if (this.banner && this.context) {
       const currentLang = this.context.speech.getLanguage();
-      this.banner.textContent = `🚂 ${getI18nText('lineUpHint', currentLang)}`;
+      setPrompt(this.banner, 'lineUpHint', currentLang);
     }
 
     for (const button of this.carButtons.values()) {
@@ -581,46 +581,18 @@ class LineUpActivity implements Activity {
       slot.classList.remove('is-connected');
     }
 
+    this.slots[0]?.classList.add('is-next');
     this.cancelAnimations();
+    this.layoutSlots();
     this.layoutCars();
   }
 
-  private bounceCar(drag: DragState): void {
+  private returnCar(drag: DragState): void {
     drag.button.classList.remove('is-dragging');
+    const from = drag.button.style.transform || 'none';
     drag.button.style.transform = '';
-
-    const from = `translate3d(${drag.deltaX}px, ${drag.deltaY}px, 0)`;
-    const animation = drag.button.animate(
-      [
-        { transform: `${from} scale(1)` },
-        { transform: 'translate3d(0, 0, 0) scale(1.08)', offset: 0.55 },
-        { transform: 'translate3d(0, 0, 0) scale(1)' },
-      ],
-      { duration: 320, easing: 'ease-out' },
-    );
-    this.trackAnimation(animation, drag.button);
-  }
-
-  private returnCar(drag: DragState, shake: boolean): void {
-    drag.button.classList.remove('is-dragging');
-    drag.button.style.transform = '';
-
-    const from = `translate3d(${drag.deltaX}px, ${drag.deltaY}px, 0)`;
-    const keyframes: Keyframe[] = shake
-      ? [
-          { transform: `${from} rotate(0deg)` },
-          { transform: `${from} rotate(-4deg)`, offset: 0.2 },
-          { transform: `${from} rotate(4deg)`, offset: 0.38 },
-          { transform: `${from} rotate(4deg)`, offset: 0.54 },
-          { transform: 'translate3d(0, 0, 0) rotate(0deg)' },
-        ]
-      : [
-          { transform: from },
-          { transform: 'translate3d(0, 0, 0)' },
-        ];
-    const animation = drag.button.animate(keyframes, {
-      duration: shake ? 580 : 360,
-      easing: 'ease-out',
+    const animation = drag.button.animate([{ transform: from }, { transform: 'none' }], {
+      duration: 280, easing: 'ease-out',
     });
     this.trackAnimation(animation, drag.button);
   }
@@ -633,13 +605,13 @@ class LineUpActivity implements Activity {
     this.particles.emitSparkles(
       rect.left - boardRect.left + rect.width / 2,
       rect.top - boardRect.top + rect.height / 2,
-      12,
+      4,
       '#ffd740',
     );
     this.particles.emitStars(
       rect.left - boardRect.left + rect.width / 2,
       rect.top - boardRect.top + rect.height / 2,
-      8,
+      3,
     );
   }
 
@@ -654,7 +626,6 @@ class LineUpActivity implements Activity {
   private trackAnimation(
     animation: Animation,
     button: HTMLButtonElement,
-    onFinish?: () => void,
   ): void {
     this.animations.add(animation);
     const previous = this.carAnimations.get(button);
@@ -665,7 +636,6 @@ class LineUpActivity implements Activity {
       if (this.carAnimations.get(button) === animation) {
         this.carAnimations.delete(button);
       }
-      onFinish?.();
     };
     animation.addEventListener('finish', remove, { once: true });
     animation.addEventListener('cancel', remove, { once: true });
@@ -699,10 +669,6 @@ class LineUpActivity implements Activity {
 
 function clampNumber(value: number, minimum: number, maximum: number): number {
   return Math.min(maximum, Math.max(minimum, value));
-}
-
-function jitterNumber(amount: number): number {
-  return (Math.random() * 2 - 1) * amount;
 }
 
 export function createLineUpActivity(): Activity {

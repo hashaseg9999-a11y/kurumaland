@@ -1,6 +1,6 @@
 import menuIcon from '../assets/menu_flower-garden.svg';
 import type { Activity, ActivityContext } from '../core/activity';
-import { getI18nText } from '../core/i18n';
+import { setPrompt } from '../core/i18n';
 import { ParticleSystem } from '../core/particles';
 import type { VocabKey } from '../core/vocab';
 
@@ -191,11 +191,14 @@ class FlowerGardenActivity implements Activity {
     stage.className = 'flower-garden-activity';
     const hint = document.createElement('div');
     hint.className = 'flower-garden-activity__hint';
-    hint.textContent = '🌼 ' + getI18nText('flowerGardenHint', context.speech.getLanguage());
+    setPrompt(hint, 'flowerGardenHint', context.speech.getLanguage());
     stage.append(hint);
     context.root.replaceChildren(style, stage);
     this.stage = stage;
     this.particles = new ParticleSystem(stage);
+    this.tapCount = 0;
+    this.createBloom(stage.clientWidth * .29, stage.clientHeight * .7);
+    this.createBloom(stage.clientWidth * .71, stage.clientHeight * .59);
     context.speech.speak('flower');
     stage.addEventListener('pointerdown', (event) => this.handleTap(event), {
       signal: this.listeners.signal,
@@ -246,7 +249,8 @@ class FlowerGardenActivity implements Activity {
 
     const isDandelion = this.tapCount > 0 && (this.tapCount + 1) % 5 === 0;
     const size = isDandelion ? 104 : 104 + Math.random() * 38;
-    const bloomTop = y - size / 2;
+    x = Math.max(size / 2, Math.min(this.stage.clientWidth - size / 2, x));
+    const bloomTop = Math.max(68, Math.min(this.stage.clientHeight - size, y - size / 2));
     const hue = Math.floor(Math.random() * 360 / 40) * 40;
     const el = document.createElement('div');
     el.className = 'flower-garden-activity__bloom';

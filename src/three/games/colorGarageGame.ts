@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { pickToy } from '../pickToy';
 import { CAR_COLORS, createCar } from '../cars';
 import { type CarColorName, type GameContext, type GameModule } from '../contracts';
 import { removeAndDispose } from '../objectCleanup';
@@ -48,7 +49,7 @@ export class ColorGarageGame implements GameModule {
 
   mount(context: GameContext): void {
     this.context = context;
-    this.hud = createGameHud(context, 'いろの しゃこ');
+    this.hud = createGameHud(context);
     this.hud.setProgress(0, 4);
     context.world.setCameraPreset('garage');
     this.particles = createParticleBurst(context.world);
@@ -104,15 +105,9 @@ export class ColorGarageGame implements GameModule {
   }
 
   private startDrag(event: PointerEvent, raycaster: THREE.Raycaster): void {
-    if (!this.context || this.pointerId !== null || this.currentTarget() === null) return;
-    const hit = raycaster.intersectObjects(this.cars.map((item) => item.group), true)[0];
-    if (!hit) return;
-    let selected = hit.object;
-    while (selected.parent && !this.cars.some((car) => car.group === selected)) {
-      selected = selected.parent!;
-    }
-    const found = this.cars.find((car) => car.group === selected);
-    if (!found || found.parked) return;
+    if (!this.context || this.pointerId !== null) return;
+    const found = pickToy(this.context.world, event, raycaster, this.cars.filter((car) => !car.parked), (car) => car.group, 0.8);
+    if (!found) return;
     this.dragged = found;
     this.pointerId = event.pointerId;
     found.dragging = true;
@@ -120,10 +115,6 @@ export class ColorGarageGame implements GameModule {
     try { this.context.world.renderer.domElement.setPointerCapture(event.pointerId); } catch {}
     this.attachMoveAndRelease();
     this.context.sfx('pop');
-  }
-
-  private currentTarget(): CarColorName | null {
-    return COLORS.find((color) => !this.cars.some((car) => car.color === color && car.parked)) ?? null;
   }
 
   private attachMoveAndRelease(): void {
@@ -144,7 +135,7 @@ export class ColorGarageGame implements GameModule {
         && Math.abs(item.group.position.z - TARGET_Z) < 2.15;
       const nearCorrectGarage = Math.abs(item.group.position.x - LANES[item.color]!) < 1.55
         && Math.abs(item.group.position.z - TARGET_Z) < 2.15;
-      if (nearCorrectGarage) {
+      if (event.type === 'pointerup' && nearCorrectGarage) {
         item.parked = true;
         item.group.position.set(LANES[item.color]!, 0, TARGET_Z + 0.25);
         item.rejectUntil = undefined;
@@ -153,22 +144,21 @@ export class ColorGarageGame implements GameModule {
           garage.bounceUntil = performance.now() + 620;
           garage.flashUntil = performance.now() + 560;
         }
-        this.particles?.burst({ x: item.group.position.x, y: 1.1, z: item.group.position.z }, { count: 18 });
+        this.particles?.burst({ x: item.group.position.x, y: 1.1, z: item.group.position.z }, { count: 5 });
         this.cameraPulse?.trigger();
         this.context.sfx('chime');
         this.context.speak(`${LABELS[item.color]}！`);
         this.context.complete();
         this.hud?.setProgress(this.cars.filter((car) => car.parked).length, 4);
         if (this.cars.every((car) => car.parked)) {
-          this.hud?.celebrate('できた！');
           this.resetTimer = window.setTimeout(() => this.reset(), 1200);
         }
-      } else if (nearAnyGarage) {
-        item.rejectUntil = performance.now() + 520;
-        this.context.sfx('softNo');
-        item.group.position.z = item.homeZ;
       } else {
-        item.group.position.z = item.homeZ;
+        item.group.position.set(LANES[item.color], 0, item.homeZ);
+        if (event.type === 'pointerup' && nearAnyGarage) {
+          item.rejectUntil = performance.now() + 360;
+          this.context.sfx('softNo');
+        }
       }
       item.dragging = false;
       item.lastEvent = undefined;
@@ -206,7 +196,11 @@ export class ColorGarageGame implements GameModule {
     const ndcY = -((item.lastEvent.clientY - rect.top) / rect.height) * 2 + 1;
     const vector = new THREE.Vector3(ndcX, ndcY, 0.5).unproject(this.context.world.camera);
     const direction = vector.sub(this.context.world.camera.position).normalize();
-    const distance = -this.context.world.camera.position.y / direction.y;
+    // The roof and the opening both belong to the same lane. Beyond the
+    // threshold, project onto the back of the garage instead of the horizon.
+    const camera = this.context.world.camera.position;
+    const back = (TARGET_Z - camera.z) / direction.z;
+    const distance = direction.y < 0 ? Math.min(-camera.y / direction.y, back) : back;
     item.group.position.copy(this.context.world.camera.position.clone().add(direction.multiplyScalar(distance)));
     item.group.position.y = 0;
     item.group.position.x = THREE.MathUtils.clamp(item.group.position.x, -6, 6);
@@ -215,8 +209,6 @@ export class ColorGarageGame implements GameModule {
 
   private update(): void {
     const time = performance.now() / 1000;
-    const targetColor = this.currentTarget();
-    const pulse = THREE.MathUtils.clamp(0.12 + Math.sin(time * 2) * 0.165, 0.12, 0.45);
     const now = performance.now();
     const delta = this.lastFrameAt === null ? 1 / 60 : Math.min(0.1, Math.max(0, (now - this.lastFrameAt) / 1000));
     this.lastFrameAt = now;
@@ -231,7 +223,7 @@ export class ColorGarageGame implements GameModule {
       }
       const flashRemaining = garage.flashUntil !== undefined ? garage.flashUntil - now : 0;
       const flashBoost = flashRemaining > 0 ? (flashRemaining / 560) * 2.6 : 0;
-      garage.material.emissiveIntensity = (garage.color === targetColor ? pulse : 0.12) + flashBoost;
+      garage.material.emissiveIntensity = 0.12 + flashBoost;
     }
     this.cameraPulse?.update(delta);
     for (const car of this.cars) {
@@ -243,17 +235,6 @@ export class ColorGarageGame implements GameModule {
         car.group.rotation.z = 0;
       }
     }
-    const draggedCar = this.dragged;
-    for (const garage of this.garages) {
-      const isDragTarget = draggedCar !== null && garage.color === draggedCar.color;
-      if (isDragTarget) {
-        garage.group.scale.x = THREE.MathUtils.lerp(garage.group.scale.x, 1.05, 0.18);
-        garage.group.scale.z = THREE.MathUtils.lerp(garage.group.scale.z, 1.05, 0.18);
-      } else {
-        garage.group.scale.x = THREE.MathUtils.lerp(garage.group.scale.x, 1, 0.18);
-        garage.group.scale.z = THREE.MathUtils.lerp(garage.group.scale.z, 1, 0.18);
-      }
-    }
   }
 
   private reset(): void {
@@ -262,7 +243,8 @@ export class ColorGarageGame implements GameModule {
     this.hud?.setProgress(0, 4);
     for (const car of this.cars) {
       car.parked = false;
-      car.group.position.set(LANES[car.color]!, 0, START_Z + Math.random() * 1.4);
+      car.homeZ = START_Z + Math.random() * 1.4;
+      car.group.position.set(LANES[car.color], 0, car.homeZ);
     }
   }
 }

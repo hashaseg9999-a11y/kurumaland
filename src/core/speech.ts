@@ -62,6 +62,8 @@ class WebSpeechService implements SpeechService {
   private rotateIndex = 0;
   private previousMode: LangMode | null = null;
   private requestId = 0;
+  private lastTapAt = -Infinity;
+  private lastTapMode: LangMode | null = null;
 
   constructor(private readonly settings: Settings) {
     this.synthesis =
@@ -89,6 +91,20 @@ class WebSpeechService implements SpeechService {
       return;
     }
 
+    // Repeated play sounds still respond visually and through SFX. Let the
+    // current word finish instead of restarting or queuing ten more words.
+    const tap = key === 'siren' || key === 'policeSound' || key === 'hornSound' ||
+      key === 'fireTruck' || key === 'policeCar' || key === 'dumpTruck' || key === 'cargoTruck' ||
+      key === 'bubblePop' || key === 'bounceBall' || key === 'flower';
+    if (tap) {
+      const now = Date.now();
+      const active = this.synthesis?.speaking || this.synthesis?.pending;
+      if (this.lastTapMode === this.settings.langMode && now - this.lastTapAt < (active ? 2400 : 420)) return;
+      this.lastTapMode = this.settings.langMode;
+      this.lastTapAt = now;
+    } else {
+      this.lastTapAt = -Infinity;
+    }
     const lang = this.resolveLanguage();
     this.say(words[lang], lang);
   }

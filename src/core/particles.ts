@@ -268,10 +268,9 @@ export class ParticleSystem {
   }
 
   public emitCelebration(x: number, y: number): void {
-    this.emitConfetti(x, y, 32);
-    this.emitStars(x, y, 24);
-    this.emitSparkles(x, y, 20, '#ffffff');
-    this.emitHearts(x, y, 8);
+    if (this.reduceMotion) return;
+    this.emitConfetti(x, y, 14);
+    this.emitStars(x, y, 6);
   }
 
   private loop = (): void => {

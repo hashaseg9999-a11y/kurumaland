@@ -1,6 +1,11 @@
 import menuIcon from '../assets/menu_three-world.svg';
 import type { Activity, ActivityContext } from '../core/activity';
-import { getI18nText } from '../core/i18n';
+import signal from '../assets/menu_signal.svg';
+import garage from '../assets/menu_color-garage.svg';
+import parking from '../assets/menu_big-small.svg';
+import pool from '../assets/menu_ball-pool.svg';
+import train from '../assets/menu_line-up.svg';
+import { bindLanguage, setPrompt, getI18nText, type I18nKey } from '../core/i18n';
 import './threeWorldActivity.css';
 import { ThreeWorld } from './world';
 import { threeGames } from './games';
@@ -18,20 +23,12 @@ const ACTIVITY_SFX_MAP: Record<ActivitySfxName, SfxName> = {
   siren: 'siren',
   policeSiren: 'policeSiren',
 };
-const THREE_GAME_LABELS: Record<string, string> = {
-  signal: 'しんごうで GO!',
-  'color-garage': 'いろの しゃこ',
-  'big-small': 'おおきい・ちいさい',
-  'ball-pool': 'ぼーるぷーる',
-  'line-up': 'ならべて れっしゃ',
-};
-
-const THREE_GAME_INSTRUCTIONS: Record<string, string> = {
-  signal: 'しんごうを おして、あおになったら しゅっぱつ！',
-  'color-garage': 'いろと おなじ しゃこに はいろう！',
-  'big-small': 'おおきい くるまと ちいさい くるまを ならべよう！',
-  'ball-pool': 'ボールを ひっぱって うごかそう！',
-  'line-up': 'いろの せいれつに くるまをつなげよう！',
+const previews: Record<string, [string, I18nKey, I18nKey]> = {
+  signal: [signal, 'activitySignal', 'threeSignal'],
+  'color-garage': [garage, 'activityColorGarage', 'garageHint'],
+  'big-small': [parking, 'activityBigSmall', 'bigSmallHint'],
+  'ball-pool': [pool, 'activityBallPool', 'ballPoolHint'],
+  'line-up': [train, 'activityLineUp', 'lineUpHint'],
 };
 
 export class ThreeWorldActivity implements Activity {
@@ -57,19 +54,23 @@ export class ThreeWorldActivity implements Activity {
     tabs.className = 'three-world__tabs';
     const hint = document.createElement('div');
     hint.className = 'three-world__hint';
-    hint.textContent = THREE_GAME_INSTRUCTIONS[threeGames[0]!.id] ?? 'ゲームを えらんでね';
+    bindLanguage(stage, context.speech.getLanguage(), lang => {
+      stage.dataset.restore = getI18nText('restoring', lang);
+    });
     this.hint = hint;
     overlay.append(hint, tabs);
-    stage.append(overlay);
+    const view = document.createElement('div');
+    view.className = 'three-world__view';
+    stage.append(view, overlay);
     context.root.replaceChildren(stage);
     this.overlay = overlay;
     try {
-      this.world = new ThreeWorld(stage);
+      this.world = new ThreeWorld(view);
     } catch (error) {
       console.error('[ShunichiLand] WebGL init failed', error);
       const fallback = document.createElement('p');
       fallback.className = 'activity-fallback';
-      fallback.textContent = getI18nText('webglUnavailable', context.speech.getLanguage());
+      setPrompt(fallback, 'webglUnavailable', context.speech.getLanguage());
       overlay.append(fallback);
       return;
     }
@@ -80,14 +81,19 @@ export class ThreeWorldActivity implements Activity {
       button.dataset.gameId = game.id;
       button.setAttribute('aria-current', 'false');
       button.setAttribute('aria-selected', 'false');
-      button.textContent = THREE_GAME_LABELS[game.id] ?? game.id;
-      button.setAttribute('aria-label', button.textContent ?? '');
+      const [image, key] = previews[game.id]!;
+      const toy = document.createElement('img');
+      toy.src = image;
+      button.append(toy);
+      bindLanguage(button, context.speech.getLanguage(), lang => {
+        toy.alt = getI18nText(key, lang);
+        button.setAttribute('aria-label', toy.alt);
+      });
       button.addEventListener('click', () => this.openGame(game), { signal: this.listeners.signal });
       tabs.append(button);
       this.gameButtons.push(button);
     }
     this.openGame(threeGames[0]!);
-    window.addEventListener('resize', () => this.world?.resizeToContainer(), { signal: this.listeners.signal });
   }
 
   unmount(): void {
@@ -104,19 +110,23 @@ export class ThreeWorldActivity implements Activity {
   }
 
   private openGame(game: GameModule): void {
-    if (!this.world || !this.overlay || !this.contextServices) return;
+    if (!this.world || !this.overlay || !this.contextServices || this.activeGame === game) return;
     this.overlay.querySelectorAll('[data-three-game-ui]').forEach((node) => node.remove());
     if (this.activeGame) {
       this.activeGame.unmount();
       this.world.clearGameObjects();
     }
     this.activeGame = null;
-    if (this.hint) {
-      this.hint.textContent = THREE_GAME_INSTRUCTIONS[game.id] ?? THREE_GAME_LABELS[game.id] ?? game.id;
-    }
+    const prompt = (key = previews[game.id]![2]) => {
+      if (!this.hint || !this.contextServices) return;
+      this.hint.classList.toggle('is-complete', key === 'completed');
+      setPrompt(this.hint, key, this.contextServices.speech.getLanguage());
+    };
+    prompt();
     const context: GameContext = {
       world: this.world,
       overlay: this.overlay,
+      prompt,
       speak: (japaneseText) => this.speakText(japaneseText),
       sfx: (name) => this.contextServices?.sfx.play(ACTIVITY_SFX_MAP[name]),
       complete: () => this.contextServices?.notifyTaskComplete(),

@@ -12,6 +12,8 @@ export const I18N_STRINGS = {
     th: 'โลกสามมิติ',
     en: '3D World',
   },
+  restoring: { ja: '画面を復帰しています…', en: 'Restoring…', th: 'กำลังกู้คืน…' },
+  completed: { ja: 'できた！', en: 'Well done!', th: 'เก่งมาก!' },
   webglUnavailable: {
     ja: '3Dをひらけません。もどるボタンをおしてください。',
     th: 'เปิด 3D ไม่ได้',
@@ -22,6 +24,9 @@ export const I18N_STRINGS = {
     th: 'เลือกกิจกรรม',
     en: 'Choose an Activity',
   },
+  threeSignal: { ja: 'しんごうを おしてね', en: 'Tap the traffic light', th: 'แตะไฟจราจร' },
+  moreGames: { ja: 'ほかの あそび', en: 'More games', th: 'เกมอื่น ๆ' },
+  firstPage: { ja: 'はじめの ページ', en: 'First page', th: 'หน้าแรก' },
   backToMenu: {
     ja: 'もどる',
     th: 'กลับ',
@@ -102,19 +107,19 @@ export const I18N_STRINGS = {
 
   // A1: 信号 (Signal)
   signalHintInit: {
-    ja: 'くるまを タップして はしらせよう！',
-    th: 'แตะที่รถเพื่อให้ออกวิ่งเลย!',
-    en: 'Tap the car to drive!',
+    ja: 'しんごうを おしてね',
+    th: 'แตะไฟจราจรนะ',
+    en: 'Tap the traffic light!',
   },
   signalHintGo: {
-    ja: 'あお！ ごー！ くるまをタップしてね',
-    th: 'สีเขียว! ไปเลย! แตะที่รถนะ',
-    en: 'Green! Go! Tap the car!',
+    ja: 'あお、しゅっぱつ！',
+    th: 'ไฟเขียว ไปเลย!',
+    en: 'Green! Go!',
   },
   signalHintStop: {
-    ja: 'あか！ とまれ！ くるまをタップしてね',
-    th: 'สีแดง! หยุด! แตะที่รถนะ',
-    en: 'Red! Stop! Tap the car!',
+    ja: 'あか、とまれ。しんごうを おしてね',
+    th: 'ไฟแดง หยุดก่อน แตะไฟจราจรนะ',
+    en: 'Stop! Tap the traffic light.',
   },
   signalHintCaution: {
     ja: 'きいろ！ ちゅうい！',
@@ -278,6 +283,11 @@ export const I18N_STRINGS = {
     en: 'Make flowers bloom!',
   },
   // 保護者設定 (Parental Gate & Settings)
+  openSettings: {
+    ja: '保護者向け設定を開く（3秒長押し）',
+    en: 'Hold for 3 seconds to open parental settings',
+    th: 'กดค้าง 3 วินาทีเพื่อเปิดการตั้งค่าสำหรับผู้ปกครอง',
+  },
   parentalSettingsTitle: {
     ja: '保護者向け設定',
     th: 'การตั้งค่าสำหรับผู้ปกครอง',
@@ -343,4 +353,20 @@ export function getI18nText(key: I18nKey, lang: Lang): string {
     return '';
   }
   return entry[lang] ?? entry.ja;
+}
+
+/** Update text in place, even mid-round, without restarting a gesture or speaking. */
+const localized = new WeakMap<Element, (lang: Lang) => void>();
+
+export function bindLanguage(element: Element, lang: Lang, render: (lang: Lang) => void): void {
+  localized.set(element, render);
+  render(lang);
+}
+
+export function setPrompt(element: HTMLElement, key: I18nKey, lang: Lang): void {
+  bindLanguage(element, lang, next => { element.textContent = getI18nText(key, next); });
+}
+
+export function refreshText(root: Element, lang: Lang): void {
+  for (const element of root.querySelectorAll('*')) localized.get(element)?.(lang);
 }

@@ -3,7 +3,7 @@ import './styles/main.css';
 import { activities } from './activities';
 import { EndSessionController } from './core/endSession';
 import { mountParentalSettingsGate } from './core/gate';
-import { getI18nText } from './core/i18n';
+import { getI18nText, refreshText } from './core/i18n';
 import { mountInstallPrompt } from './core/installPrompt';
 import { ActivityRouter } from './core/router';
 import { loadSettings, saveSettings } from './core/settings';
@@ -21,6 +21,7 @@ saveSettings(settings);
 
 const sfx = createSfxService();
 const speech = createSpeechService(settings);
+let previousMode = settings.langMode;
 let configuredEndTimer = settings.endTimerMinutes;
 let router: ActivityRouter | null = null;
 
@@ -32,8 +33,6 @@ const endSession = new EndSessionController({
 
 const routeRoot = document.createElement('main');
 routeRoot.className = 'router-root';
-
-mountInstallPrompt(app, speech.getLanguage());
 
 const orientationOverlay = document.createElement('div');
 orientationOverlay.className = 'orientation-overlay';
@@ -108,7 +107,19 @@ const unlockAudio = (): void => {
   speech.unlock();
 };
 
-document.addEventListener('settingschanged', updateOrientationText);
+// Keep the browser's installation controls inside the parental gate.
+const settingsPanel = app.querySelector<HTMLElement>('.settings-panel');
+if (settingsPanel) mountInstallPrompt(settingsPanel, speech.getLanguage());
+
+document.addEventListener('settingschanged', () => {
+  if (previousMode === settings.langMode) return;
+  previousMode = settings.langMode;
+  document.documentElement.lang = speech.getLanguage();
+  updateOrientationText();
+  router?.refreshLanguage();
+  refreshText(app, speech.getLanguage());
+});
+document.documentElement.lang = speech.getLanguage();
 
 const preventGesture = (event: Event): void => {
   event.preventDefault();

@@ -24,6 +24,7 @@ interface BurstParticle {
 export interface ParticleBurst3D {
   burst(position: Position3D, options?: { count?: number }): void;
   update(deltaSeconds: number): void;
+  clear(): void;
   dispose(): void;
 }
 
@@ -69,6 +70,10 @@ export function createParticleBurst(world: World3D): ParticleBurst3D {
     particle.mesh.removeFromParent();
     particle.mesh.material.dispose();
     particles.splice(index, 1);
+  }
+
+  function clear(): void {
+    while (particles.length) despawn(particles.length - 1);
   }
 
   return {
@@ -127,8 +132,9 @@ export function createParticleBurst(world: World3D): ParticleBurst3D {
         particle.mesh.scale.setScalar(particle.baseScale * (0.65 + 0.35 * (1 - progress)));
       }
     },
+    clear,
     dispose() {
-      while (particles.length) despawn(particles.length - 1);
+      clear();
       geometry.dispose();
       texture.dispose();
     },
@@ -188,7 +194,6 @@ export function createCameraMicroPulse(world: World3D): CameraMicroPulse3D {
 
 export interface GameHud {
   setProgress(done: number, total: number): void;
-  celebrate(message: string): void;
   dispose(): void;
 }
 
@@ -228,32 +233,15 @@ const HUD_STYLE = `
   box-shadow: inset 0 -2px 0 rgb(46 125 50 / 55%);
   transform: scale(1.18);
 }
-[data-game-hud-v2] .three-game-hud__celebrate {
-  top: -48px;
-  padding: 8px 22px;
-  border-radius: 999px;
-  border: 2.5px solid rgb(255 255 255 / 90%);
-  box-shadow: 0 6px 16px rgb(62 39 35 / 28%);
-  font-size: clamp(15px, 2.2vw, 21px);
-}
-[data-game-hud-v2] .three-game-hud__celebrate.is-visible {
-  animation: three-game-celebrate-pop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-@keyframes three-game-celebrate-pop {
-  0% { transform: translateX(-50%) scale(0.55); }
-  62% { transform: translateX(-50%) scale(1.09); }
-  100% { transform: translateX(-50%) scale(1); }
-}
 @media (prefers-reduced-motion: reduce) {
-  [data-game-hud-v2] .three-game-hud__dot,
-  [data-game-hud-v2] .three-game-hud__celebrate {
+  [data-game-hud-v2] .three-game-hud__dot {
     transition: none;
     animation: none;
   }
 }
 `;
 
-export function createGameHud(context: GameContext, label: string): GameHud {
+export function createGameHud(context: GameContext): GameHud {
   const root = document.createElement('div');
   root.className = 'three-game-hud';
   root.setAttribute('data-three-game-ui', '');
@@ -262,26 +250,17 @@ export function createGameHud(context: GameContext, label: string): GameHud {
   const style = document.createElement('style');
   style.textContent = HUD_STYLE;
 
-  const title = document.createElement('span');
-  title.className = 'three-game-hud__title';
-  title.textContent = label;
-
   const progress = document.createElement('span');
   progress.className = 'three-game-hud__progress';
   progress.textContent = '';
   progress.setAttribute('role', 'img');
 
-  const celebrateEl = document.createElement('div');
-  celebrateEl.className = 'three-game-hud__celebrate';
-  celebrateEl.textContent = '';
-
-  root.append(style, progress, title, celebrateEl);
+  root.append(style, progress);
   context.overlay.append(root);
-
-  let celebrateTimer = 0;
 
   return {
     setProgress(done, total) {
+      if (done === 0) context.prompt();
       if (total <= 0) {
         progress.replaceChildren();
         progress.hidden = true;
@@ -299,22 +278,12 @@ export function createGameHud(context: GameContext, label: string): GameHud {
         if (index < safeDone) dot.classList.add('is-done');
         dots.push(dot);
       }
-      progress.setAttribute('aria-label', 'しんこう ' + safeDone + ' / ' + safeTotal);
+      progress.setAttribute('aria-label', safeDone + ' / ' + safeTotal);
       progress.classList.toggle('is-done', safeDone >= safeTotal);
       progress.replaceChildren(...dots);
-    },
-    celebrate(message) {
-      celebrateEl.textContent = message;
-      celebrateEl.classList.remove('is-visible');
-      if (celebrateTimer) window.clearTimeout(celebrateTimer);
-      void celebrateEl.offsetWidth;
-      celebrateEl.classList.add('is-visible');
-      celebrateTimer = window.setTimeout(() => {
-        celebrateEl.classList.remove('is-visible');
-      }, 1800);
+      if (safeDone === safeTotal) context.prompt('completed');
     },
     dispose() {
-      if (celebrateTimer) window.clearTimeout(celebrateTimer);
       root.remove();
     },
   };

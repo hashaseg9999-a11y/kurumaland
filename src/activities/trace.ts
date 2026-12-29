@@ -1,4 +1,4 @@
-import bgGarage from '../assets/bg_garage.webp';
+import bgGarage from '../assets/orchard.svg';
 import carBlue from '../assets/car_blue.svg';
 import carGreen from '../assets/car_green.svg';
 import carRed from '../assets/car_red.svg';
@@ -9,7 +9,7 @@ import garageRed from '../assets/garage_red.svg';
 import garageYellow from '../assets/garage_yellow.svg';
 import menuIcon from '../assets/menu_trace.svg';
 import type { Activity, ActivityContext } from '../core/activity';
-import { getI18nText } from '../core/i18n';
+import { setPrompt, bindLanguage, getI18nText } from '../core/i18n';
 import { ParticleSystem } from '../core/particles';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
@@ -105,7 +105,7 @@ class TraceActivity implements Activity {
   private completing = false;
 
   private readonly handlePointerDown = (event: PointerEvent): void => {
-    if (!this.svg || this.completing || this.activePointerId !== null || event.button !== 0) {
+    if (!this.svg || this.trip !== null || this.completing || this.activePointerId !== null || event.button !== 0) {
       return;
     }
 
@@ -114,7 +114,21 @@ class TraceActivity implements Activity {
     if (!pointerPoint || !currentPoint) return;
 
     const startDistance = Math.hypot(pointerPoint.x - currentPoint.x, pointerPoint.y - currentPoint.y);
-    if (startDistance > FOLLOW_DISTANCE + 50) return;
+    // A tap on the next star is a short journey, not a shortcut to the goal.
+    // A distant tap points back to the next stop without losing any progress.
+    const course = COURSES[this.courseIndex]!;
+    const stop = course.starPositions[this.collectedStars.size] ?? 1;
+    const target = this.pathElement?.getPointAtLength(this.totalLength * stop);
+    if (target && Math.hypot(target.x - pointerPoint.x, target.y - pointerPoint.y) < 80) {
+      event.preventDefault();
+      this.travelToStop(stop);
+      return;
+    }
+    if (startDistance > FOLLOW_DISTANCE + 50) {
+      this.carGroup?.firstElementChild?.animate([{ translate: '0 0' }, { translate: '0 -12px' }, { translate: '0 0' }], 400);
+      this.showNextStop();
+      return;
+    }
 
     event.preventDefault();
     this.activePointerId = event.pointerId;
@@ -133,15 +147,6 @@ class TraceActivity implements Activity {
     const previousPoint = this.lastPointerPoint ?? pointerPoint;
     const pointerTravel = Math.hypot(pointerPoint.x - previousPoint.x, pointerPoint.y - previousPoint.y);
     this.lastPointerPoint = pointerPoint;
-
-    // なぞり軌跡に星や虹パーティクルを散らす
-    if (this.particles && this.svg) {
-      const svgRect = this.svg.getBoundingClientRect();
-      const sX = svgRect.left + (pointerPoint.x / VIEWBOX_WIDTH) * svgRect.width;
-      const sY = svgRect.top + (pointerPoint.y / VIEWBOX_HEIGHT) * svgRect.height;
-      this.particles.emitSparkles(sX, sY, 3, '#ffd700');
-      this.particles.emitRainbowTrail(sX, sY);
-    }
 
     this.advanceToward(pointerPoint, Math.max(100, pointerTravel * 2.5 + 50));
   };
@@ -165,7 +170,7 @@ class TraceActivity implements Activity {
         position: absolute;
         inset: 0;
         overflow: hidden;
-        background: #dff4ff url("${bgGarage}") center / cover no-repeat;
+        background: #dff4ff url("${bgGarage}") center / 100% 100% no-repeat;
         touch-action: none;
       }
 
@@ -214,7 +219,7 @@ class TraceActivity implements Activity {
 
       .kl-trace__rainbow {
         fill: none;
-        stroke: #ffca28;
+        stroke: #2ab597;
         stroke-linecap: round;
         stroke-linejoin: round;
         stroke-width: 80;
@@ -230,20 +235,21 @@ class TraceActivity implements Activity {
         opacity: 0.85;
       }
 
-      .kl-trace__start-ring {
-        fill: rgba(255, 235, 59, 0.45);
-        stroke: #ffeb3b;
-        stroke-width: 8;
-        animation: snap-pulse 1.5s ease-in-out infinite;
+      .kl-trace__next {
+        fill: #fff9ce48;
+        stroke: #fffce5;
+        stroke-width: 6;
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: next-stop 1.15s ease-out 3;
       }
+      @keyframes next-stop { 50% { scale: 1.18; } }
 
       .kl-trace__star-item {
-        transform-origin: center;
-        transition: transform 250ms ease, opacity 250ms ease;
+        transition: opacity 250ms ease;
       }
 
       .kl-trace__star-item.is-collected {
-        transform: scale(1.6);
         opacity: 0;
       }
 
@@ -256,7 +262,7 @@ class TraceActivity implements Activity {
     const currentLang = context.speech.getLanguage();
     const banner = document.createElement('div');
     banner.className = 'kl-trace__banner';
-    banner.textContent = `🌟 ${getI18nText('traceHint', currentLang)}`;
+    setPrompt(banner, 'traceHint', currentLang);
     this.banner = banner;
 
     const svg = createSvgElement('svg');
@@ -265,8 +271,8 @@ class TraceActivity implements Activity {
       viewBox: `0 0 ${VIEWBOX_WIDTH} ${VIEWBOX_HEIGHT}`,
       preserveAspectRatio: 'xMidYMid meet',
       role: 'img',
-      'aria-label': 'みちを なぞろう',
     });
+    bindLanguage(svg, currentLang, lang => svg.setAttribute('aria-label', getI18nText('traceHint', lang)));
 
     wrapper.append(style, banner, svg);
     context.root.replaceChildren(wrapper);
@@ -285,6 +291,8 @@ class TraceActivity implements Activity {
   }
 
   unmount(): void {
+    if (this.trip !== null) window.cancelAnimationFrame(this.trip);
+    this.trip = null;
     if (this.resetTimer !== null) window.clearTimeout(this.resetTimer);
     this.resetTimer = null;
     this.abortController?.abort();
@@ -325,7 +333,7 @@ class TraceActivity implements Activity {
 
     if (this.banner && this.context) {
       const currentLang = this.context.speech.getLanguage();
-      this.banner.textContent = `🌟 ${getI18nText('traceCollectStars', currentLang)}`;
+      setPrompt(this.banner, 'traceCollectStars', currentLang);
     }
 
     this.svg.replaceChildren();
@@ -367,8 +375,8 @@ class TraceActivity implements Activity {
       starG.setAttribute('transform', `translate(${sPoint.x}, ${sPoint.y})`);
 
       const starShape = createSvgElement('polygon');
-      const rOut = 20;
-      const rIn = 9;
+      const rOut = 32;
+      const rIn = 16;
       let pts = '';
       for (let i = 0; i < 5; i++) {
         const a1 = (Math.PI * 2 * i) / 5 - Math.PI / 2;
@@ -387,12 +395,7 @@ class TraceActivity implements Activity {
       this.starElements[sIdx] = starG;
     });
 
-    const start = road.getPointAtLength(0);
     const end = road.getPointAtLength(this.totalLength);
-
-    const startRing = createSvgElement('circle');
-    startRing.classList.add('kl-trace__start-ring');
-    setAttributes(startRing, { cx: start.x, cy: start.y, r: 60 });
 
     const garage = createSvgElement('image');
     garage.classList.add('kl-trace__garage');
@@ -410,17 +413,52 @@ class TraceActivity implements Activity {
     const car = createSvgElement('image');
     setAttributes(car, {
       href: vehicle.car,
-      x: -70,
-      y: -60,
-      width: 140,
-      height: 105,
+      x: -87,
+      y: -83,
+      width: 174,
+      height: 118,
       preserveAspectRatio: 'xMidYMid meet',
     });
     carGroup.append(car);
 
-    this.svg.append(startRing, garage, carGroup);
+    this.svg.append(garage, carGroup);
+    this.showNextStop();
     this.carGroup = carGroup;
     this.updateCarPosition();
+  }
+
+  private trip: number | null = null;
+
+  private showNextStop(): void {
+    if (!this.svg || !this.pathElement) return;
+    this.svg.querySelector('.kl-trace__next')?.remove();
+    const ratio = COURSES[this.courseIndex]!.starPositions[this.collectedStars.size] ?? 1;
+    const point = this.pathElement.getPointAtLength(ratio * this.totalLength);
+    const ring = createSvgElement('circle');
+    ring.classList.add('kl-trace__next');
+    const isGarage = ratio === 1;
+    setAttributes(ring, { cx: point.x, cy: point.y - (isGarage ? 49 : 0), r: isGarage ? 96 : 41 });
+    this.svg.insertBefore(ring, this.starElements[0]!);
+  }
+
+  private travelToStop(ratio: number): void {
+    if (this.trip !== null || !this.svg) return;
+    const start = performance.now();
+    const from = this.progressLength;
+    const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 390;
+    const frame = (now: number): void => {
+      const t = Math.min(1, Math.max(0, (now - start) / duration));
+      this.progressLength = from + (ratio * this.totalLength - from) * t;
+      this.progressSampleIndex = Math.floor(this.progressLength * SAMPLE_COUNT / this.totalLength);
+      this.updateCarPosition();
+      if (t < 1) this.trip = window.requestAnimationFrame(frame);
+      else {
+        this.trip = null;
+        this.checkStarCollection();
+        if (ratio === 1) this.completeCourse();
+      }
+    };
+    this.trip = window.requestAnimationFrame(frame);
   }
 
   private advanceToward(pointerPoint: Point, allowedAdvance: number): void {
@@ -470,16 +508,15 @@ class TraceActivity implements Activity {
         }
 
         // 星ゲット音＆エフェクト
-        this.context?.sfx.play('sparkle');
+        this.showNextStop();
         this.context?.sfx.playScale(idx + 2); // 音階がステップアップ
 
         const sPoint = this.pathElement?.getPointAtLength(this.totalLength * posRatio);
         if (sPoint && this.particles && this.svg) {
-          const svgRect = this.svg.getBoundingClientRect();
-          const sX = svgRect.left + (sPoint.x / VIEWBOX_WIDTH) * svgRect.width;
-          const sY = svgRect.top + (sPoint.y / VIEWBOX_HEIGHT) * svgRect.height;
-          this.particles.emitStars(sX, sY, 14, ['#ffd700', '#ff9100', '#ffffff']);
-          this.particles.emitMusicNotes(sX, sY - 15, 2);
+          const matrix = this.svg.getScreenCTM();
+          if (!matrix) return;
+          const point = new DOMPoint(sPoint.x, sPoint.y).matrixTransform(matrix);
+          this.particles.emitStars(point.x, point.y, 5, ['#ffd700', '#ffffff']);
         }
       }
     });
@@ -509,20 +546,17 @@ class TraceActivity implements Activity {
     this.releaseActivePointer();
 
     this.context.notifyTaskComplete();
-    this.context.sfx.play('fanfare');
+    this.context.sfx.play('chime');
     this.context.speech.speak('goal');
 
     if (this.banner) {
       const currentLang = this.context.speech.getLanguage();
-      this.banner.textContent = `🎉 ${getI18nText('traceAllStars', currentLang)}`;
+      setPrompt(this.banner, 'traceAllStars', currentLang);
     }
 
-    if (this.particles && this.wrapper) {
-      const rect = this.wrapper.getBoundingClientRect();
-      this.particles.emitCelebration(rect.width / 2, rect.height * 0.45);
-      this.particles.emitFlowers(rect.width / 2, rect.height * 0.45, 12);
-    }
-
+    this.svg?.querySelector('.kl-trace__next')?.remove();
+    this.svg?.querySelector('.kl-trace__garage')?.animate(
+      [{ filter: 'brightness(1)' }, { filter: 'brightness(1.4)' }, { filter: 'brightness(1)' }], 750);
     this.resetTimer = window.setTimeout(() => {
       this.resetTimer = null;
       this.courseIndex = (this.courseIndex + 1) % COURSES.length;
@@ -530,7 +564,7 @@ class TraceActivity implements Activity {
         this.vehicleIndex = (this.vehicleIndex + 1) % VEHICLES.length;
       }
       this.renderCourse();
-    }, 2400);
+    }, 1500);
   }
 
   private pointAtProgress(): Point | null {
